@@ -19,15 +19,17 @@ public class Door extends GameObject {
     private int direction;
     private String targetRoom;     // key of the room it leads to (null for an exit)
     private String exitName;       // "Front Exit", "Back Exit"... (null for a normal door)
+    private String doorId;
     private boolean locked = false;
 
-    public Door(int col, int row, int direction, String targetRoom, String exitName) {
+    public Door(int col, int row, int direction, String targetRoom, String exitName, String doorId) {
         super(col * TileMap.TILE_SIZE, row * TileMap.TILE_SIZE, TileMap.TILE_SIZE, TileMap.TILE_SIZE);
         this.col = col;
         this.row = row;
         this.direction = direction;
         this.targetRoom = targetRoom;
         this.exitName = exitName;
+        this.doorId = doorId;
 
         // ASSET LINK: door pictures in assets/images/doors/, exit pictures in assets/images/exits/
         boolean upDown = (direction == NORTH || direction == SOUTH);
@@ -47,6 +49,7 @@ public class Door extends GameObject {
     public boolean isExit() { return exitName != null; }
     public String getExitName() { return exitName; }
     public String getTargetRoom() { return targetRoom; }
+    public String getDoorId() { return doorId; }
     public boolean isLocked() { return locked; }
     public void lock() { locked = true; }       // Phase 3: doors can need a key
     public void unlock() { locked = false; }
@@ -80,9 +83,25 @@ public class Door extends GameObject {
         if (!drawSpriteIfAvailable(g)) {
             drawPlaceholder(g);
         }
+        if (locked) {
+            drawLock(g);
+        }
         if (isExit()) {
             drawLabel(g);
         }
+    }
+
+    private void drawLock(Graphics2D g) {
+        int cx = getX() + getWidth() / 2;
+        int cy = getY() + getHeight() / 2;
+        g.setColor(new Color(20, 18, 24));
+        g.fillRoundRect(cx - 8, cy - 8, 16, 20, 4, 4);
+        g.setColor(new Color(248, 198, 72));
+        g.drawArc(cx - 5, cy - 12, 10, 13, 0, 180);
+        g.fillRect(cx - 7, cy - 2, 14, 11);
+        g.setColor(new Color(90, 58, 20));
+        g.fillOval(cx - 1, cy + 1, 3, 3);
+        g.fillRect(cx, cy + 3, 1, 3);
     }
 
     // PLACEHOLDER: brown block = door, dark green block with white arrow = exit

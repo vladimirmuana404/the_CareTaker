@@ -20,29 +20,67 @@ public class Player extends GameObject {
     private int health = 3;            // shown as hearts in the HUD
     private int facing = DOWN;         // which way the player is looking
 
-    // One picture per direction.
-    // ASSET LINK: assets/images/player_up.png, player_down.png, player_left.png, player_right.png
+    // Idle and walking frames for each direction.
     private Image upImage;
     private Image downImage;
     private Image leftImage;
     private Image rightImage;
+    private Image[] upWalkFrames;
+    private Image[] downWalkFrames;
+    private Image[] leftWalkFrames;
+    private Image[] rightWalkFrames;
+    private boolean wasWalking;
+    private int walkFrame;
+    private int walkAnimationTimer;
 
     private KeyHandler keys;
     private TileMap map;                                                  // current level's map
     private ArrayList<Furniture> furniture = new ArrayList<Furniture>();   // current level's furniture
+    private ArrayList<String> doorKeys = new ArrayList<String>();
+    private String equippedDoorKey;
+    private Image keyImage;
+    private Image flashlightImage;
+    private boolean hasFlashlight;
+    private boolean flashlightOn;
 
     private String message = "";
     private int messageTimer = 0;      // frames left before the message disappears
+    private String foundDoorKey;
 
     public Player(KeyHandler keys) {
         super(0, 0, 28, 24);                 // hitbox = the feet area only (width 28, height 24)
         setCharacterSprite();                // the big picture is drawn around the hitbox
         this.keys = keys;
 
-        upImage = AssetLoader.load("images/player_up.png");
-        downImage = AssetLoader.load("images/player_down.png");
-        leftImage = AssetLoader.load("images/player_left.png");
-        rightImage = AssetLoader.load("images/player_right.png");
+        upImage = AssetLoader.load("images/player/player_up.png");
+        downImage = AssetLoader.load("images/player/player_down.png");
+        leftImage = AssetLoader.load("images/player/player_left.png");
+        rightImage = AssetLoader.load("images/player/player_right.png");
+        upWalkFrames = new Image[] {
+                AssetLoader.load("images/player/Back_1.png"),
+                AssetLoader.load("images/player/Back_2.png"),
+                AssetLoader.load("images/player/Back_3.png"),
+                AssetLoader.load("images/player/Back_4.png")
+        };
+        downWalkFrames = new Image[] {
+                downImage,
+                AssetLoader.load("images/player/Front_2.png"),
+                AssetLoader.load("images/player/Front_3.png")
+        };
+        leftWalkFrames = new Image[] {
+                AssetLoader.load("images/player/Left_1.png"),
+                AssetLoader.load("images/player/Left_2.png"),
+                AssetLoader.load("images/player/Left_3.png"),
+                AssetLoader.load("images/player/Left_4.png")
+        };
+        rightWalkFrames = new Image[] {
+                AssetLoader.load("images/player/Right_1.png"),
+                AssetLoader.load("images/player/Right_2.png"),
+                AssetLoader.load("images/player/Right_3.png"),
+                AssetLoader.load("images/player/Right_4.png")
+        };
+        keyImage = AssetLoader.load("images/items/bedroom_key.png");
+        flashlightImage = AssetLoader.load("images/items/flashlight.png");
         setFacing(DOWN);
     }
 
@@ -72,6 +110,14 @@ public class Player extends GameObject {
         setFacing(facingDirection);
         message = "";
         messageTimer = 0;
+        foundDoorKey = null;
+    }
+
+    public void resetInventory() {
+        doorKeys.clear();
+        equippedDoorKey = null;
+        hasFlashlight = false;
+        flashlightOn = false;
     }
 
     // OOP - POLYMORPHISM: the player's own version of update()
@@ -94,8 +140,11 @@ public class Player extends GameObject {
         if (keys.right) setFacing(RIGHT);
 
         // One axis at a time, so the player can slide along walls
+        int previousX = getX();
+        int previousY = getY();
         tryMove(dx, 0);
         tryMove(0, dy);
+        updateWalkingAnimation(getX() != previousX || getY() != previousY);
 
         if (keys.interactPressed) {
             keys.interactPressed = false;   // use each key press only once
@@ -116,6 +165,44 @@ public class Player extends GameObject {
             setX(getX() + dx);
             setY(getY() + dy);
         }
+    }
+
+    private void updateWalkingAnimation(boolean moving) {
+        if (!moving) {
+            wasWalking = false;
+            walkFrame = 0;
+            walkAnimationTimer = 0;
+            setFacing(facing);
+            return;
+        }
+
+        if (!wasWalking) {
+            walkFrame = 0;
+            walkAnimationTimer = 0;
+        } else if (++walkAnimationTimer >= (running ? 4 : 7)) {
+            walkFrame = (walkFrame + 1) % getWalkFrames().length;
+            walkAnimationTimer = 0;
+        }
+        wasWalking = true;
+
+        Image[] frames = getWalkFrames();
+        walkFrame %= frames.length;
+        Image frame = frames[walkFrame];
+        setSprite(frame == null ? getIdleImage() : frame);
+    }
+
+    private Image[] getWalkFrames() {
+        if (facing == UP) return upWalkFrames;
+        if (facing == DOWN) return downWalkFrames;
+        if (facing == LEFT) return leftWalkFrames;
+        return rightWalkFrames;
+    }
+
+    private Image getIdleImage() {
+        if (facing == UP) return upImage;
+        if (facing == DOWN) return downImage;
+        if (facing == LEFT) return leftImage;
+        return rightImage;
     }
 
     // ALGORITHM: collision detection (walls first, then every solid furniture).
@@ -156,13 +243,75 @@ public class Player extends GameObject {
     private void interactWithNearestFurniture() {
         Furniture nearest = findNearestFurniture();
         if (nearest != null) {
-            showMessage(nearest.interact());
+            if (nearest.takeFlashlight()) {
+                hasFlashlight = true;
+                flashlightOn = true;
+                showMessage("You picked up the flashlight! Press L to toggle it.");
+                return;
+            }
+            String doorId = nearest.takeKeyDoorId();
+            if (doorId != null) {
+                foundDoorKey = doorId;
+                showMessage("You found a door key! It was added to your inventory.");
+            } else {
+                showMessage(nearest.interact());
+            }
         }
     }
 
     public void showMessage(String text) {
+        showMessage(text, 150);
+    }
+
+    public void showMessage(String text, int durationFrames) {
         message = text;
-        messageTimer = 150;   // about 2.5 seconds
+        messageTimer = durationFrames;
+    }
+
+    public String consumeFoundDoorKey() {
+        String result = foundDoorKey;
+        foundDoorKey = null;
+        return result;
+    }
+
+    public void addDoorKey(String doorId) {
+        if (!doorKeys.contains(doorId)) {
+            doorKeys.add(doorId);
+        }
+        equippedDoorKey = doorId;
+    }
+
+    public boolean equipDoorKey(String doorId) {
+        if (!doorKeys.contains(doorId)) {
+            return false;
+        }
+        equippedDoorKey = doorId;
+        return true;
+    }
+
+    public boolean hasDoorKey(String doorId) {
+        return doorKeys.contains(doorId);
+    }
+
+    public void consumeDoorKey(String doorId) {
+        if (doorKeys.remove(doorId) && doorId.equals(equippedDoorKey)) {
+            equippedDoorKey = doorKeys.isEmpty() ? null : doorKeys.get(doorKeys.size() - 1);
+        }
+    }
+
+    public ArrayList<String> getDoorKeys() { return doorKeys; }
+    public String getEquippedDoorKey() { return equippedDoorKey; }
+    public Image getKeyImage() { return keyImage; }
+    public Image getFlashlightImage() { return flashlightImage; }
+    public boolean hasFlashlight() { return hasFlashlight; }
+    public boolean isFlashlightOn() { return flashlightOn; }
+
+    public boolean toggleFlashlight() {
+        if (!hasFlashlight) {
+            return false;
+        }
+        flashlightOn = !flashlightOn;
+        return true;
     }
 
     public String getMessage() { return message; }

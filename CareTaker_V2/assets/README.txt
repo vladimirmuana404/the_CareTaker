@@ -9,11 +9,17 @@ one at a time. To swap art: save a PNG with the SAME NAME and run again.
 Use PNG with a transparent background. Do not anti-alias or blur: crisp pixels!
 
 FILE (inside assets/)                 NATIVE SIZE   NOTES
-images/player_down.png                16x16         facing down (front)
-images/player_up.png                  16x16         facing up (back)
-images/player_left.png                16x16         facing left
-images/player_right.png               16x16         facing right
+images/player/                        player sprites and directional walk frames
+images/player/player_down.png         facing down (front)
+images/player/player_up.png           facing up (back)
+images/player/player_left.png         facing left
+images/player/player_right.png        facing right
+images/player/Back_1.png - Back_4.png  walking away
+images/player/Front_2.png - Front_3.png walking toward the screen
+images/player/Left_1.png - Left_4.png  walking left
+images/player/Right_1.png - Right_4.png walking right
 images/caretaker.png                  16x16
+images/items/flashlight.png           16x16         starting-room flashlight pickup and inventory icon
 
 images/tiles/floor_wood.png           16x16         bedrooms, living room, hallway, dining room
 images/tiles/floor_tile.png           16x16         kitchen

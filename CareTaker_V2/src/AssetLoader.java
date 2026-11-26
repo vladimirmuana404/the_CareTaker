@@ -1,39 +1,82 @@
+import java.awt.image.BufferedImage;
 import java.awt.Image;
-import java.io.File;
+import java.io.IOException;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.HashMap;
-import javax.swing.ImageIcon;
+import java.util.HashSet;
+import java.util.Set;
+import javax.imageio.ImageIO;
 
 // ASSET LINKING: every image in the game is loaded through this one class.
-// Give it a path INSIDE the "assets" folder, e.g. "images/player.png".
+// Give it a path INSIDE the "assets" folder, e.g. "images/player/player_down.png".
 // If the file is missing it returns null and the game draws a placeholder shape.
 public class AssetLoader {
 
     // DATA STRUCTURE: HashMap (key = file path, value = image).
     // Each image is loaded from disk only ONCE, then reused. Much faster.
     private static HashMap<String, Image> cache = new HashMap<String, Image>();
-
-    // Folders to check, in order, so it also works if you run from src or bin.
-    private static final String[] FOLDERS = { "assets/", "../assets/", "CareTaker_V2/assets/" };
+    private static ArrayList<Path> searchRoots = createSearchRoots();
 
     public static Image load(String path) {
         if (cache.containsKey(path)) {
-            return cache.get(path);   // already loaded before
+            return cache.get(path);
         }
 
-        Image img = null;
-        for (int i = 0; i < FOLDERS.length; i++) {
-            File file = new File(FOLDERS[i] + path);
-            if (file.exists()) {
-                img = new ImageIcon(file.getPath()).getImage();
-                break;
+        Path assetPath = Paths.get(path);
+        Set<Path> checked = new HashSet<Path>();
+        for (Path root : searchRoots) {
+            Path file = assetPath.isAbsolute()
+                    ? assetPath
+                    : root.resolve("assets").resolve(assetPath).normalize();
+            if (!checked.add(file) || !Files.isRegularFile(file)) {
+                continue;
+            }
+
+            try {
+                BufferedImage image = ImageIO.read(file.toFile());
+                if (image != null) {
+                    cache.put(path, image);
+                    return image;
+                }
+                System.err.println("Unsupported image format: " + file);
+            } catch (IOException e) {
+                System.err.println("Unable to read asset " + file + ": " + e.getMessage());
             }
         }
 
-        if (img == null) {
-            System.out.println("MISSING: " + path + "   (running from: "
-                               + new File(".").getAbsolutePath() + ")");
+        System.err.println("MISSING: " + path + "   (working directory: "
+                + Paths.get("").toAbsolutePath() + ")");
+        return null;
+    }
+
+    private static ArrayList<Path> createSearchRoots() {
+        ArrayList<Path> roots = new ArrayList<Path>();
+        addAncestors(roots, Paths.get("").toAbsolutePath());
+
+        try {
+            Path classLocation = Paths.get(AssetLoader.class.getProtectionDomain()
+                    .getCodeSource().getLocation().toURI()).toAbsolutePath();
+            if (!Files.isDirectory(classLocation)) {
+                classLocation = classLocation.getParent();
+            }
+            addAncestors(roots, classLocation);
+        } catch (URISyntaxException e) {
+            System.err.println("Unable to locate compiled classes for asset lookup: " + e.getMessage());
         }
-        cache.put(path, img);   // remember the result (even null)
-        return img;
+
+        return roots;
+    }
+
+    private static void addAncestors(ArrayList<Path> roots, Path path) {
+        while (path != null) {
+            if (!roots.contains(path)) {
+                roots.add(path);
+            }
+            path = path.getParent();
+        }
     }
 }

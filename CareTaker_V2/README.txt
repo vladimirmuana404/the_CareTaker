@@ -15,7 +15,10 @@ RUN IN AN IDE: open THIS folder as the project and run Main.java.
 
 CONTROLS
   WASD / Arrows = move   SHIFT = run   E = look at / interact with furniture
-  L = turn the darkness on/off (handy for looking at the art)
+  Find the flashlight near your starting position and press E to pick it up.
+  L = toggle the flashlight after picking it up
+  Each locked door has its own key hidden in furniture. Find a key with E to
+  add it to your inventory and equip it automatically.
 
 HOW THE MAP WORKS
   The game shows ONE FULL ROOM at a time. Walk through a door (a gap in the wall)
@@ -30,8 +33,10 @@ HOW THE MAP WORKS
      Storage <-> Electrical Room   Dining Room <-> Garage      Front Exit = bottom of the Hallway
 
   You start in the Master Bedroom.
-  Green arrows with a name tag are exits. Walking into one ends the game (for now).
-  Keys, puzzles and locked doors come in Phase 3.
+  Doors start locked. Find the key for a specific door by standing near its
+  hiding place and pressing E. The equipped key unlocks its door when you get
+  close; unlocked doorways stay unlocked from both rooms. Green arrows with a
+  name tag are exits; each exit has its own hidden key.
 
 FILES
   House.java   builds all 10 rooms (furniture and doors). Edit this to change the house.

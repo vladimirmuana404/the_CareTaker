@@ -1,3 +1,4 @@
+import java.awt.AlphaComposite;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -5,10 +6,14 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RadialGradientPaint;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.Shape;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.geom.Arc2D;
 import java.awt.geom.Point2D;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import javax.swing.JPanel;
 import javax.swing.Timer;
@@ -34,15 +39,19 @@ public class GamePanel extends JPanel implements ActionListener {
     // Caretaker and player of the CURRENT room, so ONE loop can update and draw
     // all.
     private ArrayList<GameObject> gameObjects = new ArrayList<GameObject>();
+    private ArrayList<String> roomKeyHints = new ArrayList<String>();
+    private int keyHintIndex;
+    private int keyHintTimer;
 
     private int bannerTimer = 0; // frames left for the room name banner
     private boolean darknessOn = true; // press L to turn it off while testing art
-    private boolean lightsOut = false; // press L to turn it off while testing art
     private boolean gameFinished = false;
     private String escapedName = ""; // which exit the player used
+    private BufferedImage darknessOverlay;
 
     private void startGame() {
         house = new House();
+        player.resetInventory();
         loadRoom(House.START_ROOM, null);
         gameFinished = false;
         darknessOn = menu.isDarknessOn();
@@ -93,6 +102,15 @@ public class GamePanel extends JPanel implements ActionListener {
             }
         }
         player.enterRoom(room, col, row, facing);
+        roomKeyHints = room.getUnfoundKeyHints();
+        keyHintIndex = 0;
+        if (House.START_ROOM.equals(key) && !player.hasFlashlight()) {
+            player.showMessage("A flashlight is nearby. Press E to pick it up.", 150);
+            keyHintTimer = 150;
+        } else {
+            keyHintTimer = 0;
+            showNextKeyHint();
+        }
 
         gameObjects.clear();
         gameObjects.addAll(room.getFurniture()); // rugs come first, so they draw underneath
@@ -134,7 +152,9 @@ public class GamePanel extends JPanel implements ActionListener {
 
         if (keys.lightPressed) {
             keys.lightPressed = false;
-            lightsOut = !lightsOut;
+            if (!player.toggleFlashlight()) {
+                player.showMessage("Find the flashlight first.");
+            }
         }
 
         if (gameFinished) {
@@ -147,6 +167,18 @@ public class GamePanel extends JPanel implements ActionListener {
         for (GameObject obj : gameObjects) {
             obj.update(); // each object runs ITS OWN update() (polymorphism)
         }
+        String unlockedDoorId = player.consumeFoundDoorKey();
+        if (unlockedDoorId != null) {
+            player.addDoorKey(unlockedDoorId);
+            roomKeyHints = room.getUnfoundKeyHints();
+            keyHintIndex = 0;
+            keyHintTimer = 150;
+        }
+        if (keyHintTimer > 0) {
+            keyHintTimer--;
+        } else {
+            showNextKeyHint();
+        }
 
         if (bannerTimer > 0) {
             bannerTimer--;
@@ -155,13 +187,31 @@ public class GamePanel extends JPanel implements ActionListener {
         checkDoors();
     }
 
+    private void showNextKeyHint() {
+        if (keyHintIndex < roomKeyHints.size()) {
+            player.showMessage(roomKeyHints.get(keyHintIndex++), 90);
+            keyHintTimer = 90;
+        }
+    }
+
     // Is the player walking through a door?
     private void checkDoors() {
         for (Door d : room.getDoors()) {
+            Rectangle nearDoor = new Rectangle(d.getX() - 12, d.getY() - 12,
+                    d.getWidth() + 24, d.getHeight() + 24);
+            if (d.isLocked() && player.getBounds().intersects(nearDoor)) {
+                if (player.equipDoorKey(d.getDoorId())) {
+                    house.unlockDoor(d.getDoorId());
+                    player.consumeDoorKey(d.getDoorId());
+                    player.showMessage("You unlocked the door with its key.");
+                } else if (player.getMessage().equals("")) {
+                    player.showMessage("You need this door's key.");
+                }
+            }
             if (player.getBounds().intersects(d.getBounds())) {
                 if (d.isLocked()) {
                     if (player.getMessage().equals("")) {
-                        player.showMessage("The door is locked.");
+                        player.showMessage("You need this door's key.");
                     }
                 } else if (d.isExit()) {
                     gameFinished = true;
@@ -198,10 +248,14 @@ public class GamePanel extends JPanel implements ActionListener {
         drawInteractPrompt(g2); // 3. "E" icon if the player is near furniture
         g2.translate(-offsetX, -offsetY);
 
-        if (lightsOut) {
-            drawBlackout(g2); // 3. everything dark.
+        if (!player.hasFlashlight()) {
+            drawBlackout(g2);
         } else if (darknessOn) {
-            drawDarkness(g2, offsetX, offsetY); // 3. dark horror lighting
+            if (player.isFlashlightOn()) {
+                drawDarkness(g2, offsetX, offsetY);
+            } else {
+                drawBlackout(g2);
+            }
         }
 
         drawHud(g2); // 4. portrait, hearts, inventory slots
@@ -244,28 +298,62 @@ public class GamePanel extends JPanel implements ActionListener {
         g.fillRect(0, 0, getWidth(), getHeight());
     }
 
-    // Dark overlay with a soft circle of light around the player.
+    // Dark overlay with a soft beam of light in the direction the player faces.
     private void drawDarkness(Graphics2D g, int offsetX, int offsetY) {
+        int width = getWidth();
+        int height = getHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        if (darknessOverlay == null || darknessOverlay.getWidth() != width
+                || darknessOverlay.getHeight() != height) {
+            darknessOverlay = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        }
+
         Point2D center = new Point2D.Float(offsetX + player.getX() + player.getWidth() / 2,
-                offsetY + player.getY() - 6);
-        float[] fractions = { 0f, 0.5f, 1f };
-        Color[] colors = { new Color(0, 0, 0, 0), new Color(0, 0, 0, 70), new Color(0, 0, 0, 185) };
-        /*
-         * 300f Current, large
-         * 220f Medium
-         * 160f Small and spooky
-         * 120f Tiny, only close to the player
-         */
-        g.setPaint(new RadialGradientPaint(center, 160f, fractions, colors));
-        g.fillRect(0, 0, getWidth(), getHeight());
+                offsetY + player.getY() + player.getHeight() / 2);
+        float radius = 160f;
+        float beamAngle = player.getFacing() == Player.UP ? 90f
+                : player.getFacing() == Player.DOWN ? 270f
+                : player.getFacing() == Player.LEFT ? 180f : 0f;
+        Shape beam = new Arc2D.Float((float) center.getX() - radius,
+                (float) center.getY() - radius, radius * 2, radius * 2,
+                beamAngle - 35f, 70f, Arc2D.PIE);
+
+        Graphics2D overlay = darknessOverlay.createGraphics();
+        overlay.setComposite(AlphaComposite.Src);
+        overlay.setColor(new Color(0, 0, 0, 220));
+        overlay.fillRect(0, 0, width, height);
+        overlay.setComposite(AlphaComposite.DstOut);
+
+        Point2D characterCenter = new Point2D.Float(
+                offsetX + player.getX() + player.getWidth() / 2,
+                offsetY + player.getY() + player.getHeight()
+                        - GameObject.CHARACTER_SIZE * 15 / 16 + GameObject.CHARACTER_SIZE / 2);
+        float[] characterFractions = { 0f, 0.65f, 1f };
+        Color[] characterColors = {
+                new Color(0, 0, 0, 230), new Color(0, 0, 0, 180), new Color(0, 0, 0, 0)
+        };
+        overlay.setPaint(new RadialGradientPaint(characterCenter, 42f,
+                characterFractions, characterColors));
+        overlay.fillRect(0, 0, width, height);
+
+        overlay.setClip(beam);
+        float[] fractions = { 0f, 0.7f, 1f };
+        Color[] colors = { new Color(0, 0, 0, 255), new Color(0, 0, 0, 150), new Color(0, 0, 0, 0) };
+        overlay.setPaint(new RadialGradientPaint(center, radius, fractions, colors));
+        overlay.fillRect(0, 0, width, height);
+        overlay.dispose();
+
+        g.drawImage(darknessOverlay, 0, 0, null);
     }
 
     // Top-left panel like the legend in your concept art.
     private void drawHud(Graphics2D g) {
         g.setColor(new Color(16, 18, 40, 225));
-        g.fillRect(10, 10, 212, 100);
+        g.fillRect(10, 10, 212, 172);
         g.setColor(new Color(90, 90, 160));
-        g.drawRect(10, 10, 212, 100);
+        g.drawRect(10, 10, 212, 172);
 
         // portrait
         g.setColor(new Color(40, 30, 40));
@@ -284,12 +372,34 @@ public class GamePanel extends JPanel implements ActionListener {
             drawHeart(g, 72 + i * 28, 30, i < player.getHealth());
         }
 
-        // inventory (empty for now - Phase 3 fills these slots)
-        for (int i = 0; i < 5; i++) {
+        g.setColor(new Color(255, 255, 255, 190));
+        g.setFont(new Font("Monospaced", Font.PLAIN, 10));
+        g.drawString("KEYS", 18, 68);
+        String[] inventory = player.getDoorKeys().toArray(new String[0]);
+        for (int i = 0; i < 12; i++) {
+            int row = i / 6;
+            int col = i % 6;
+            int slotX = 18 + col * 31;
+            int slotY = 73 + row * 30;
             g.setColor(new Color(30, 32, 66));
-            g.fillRect(18 + i * 38, 70, 32, 32);
-            g.setColor(new Color(100, 100, 170));
-            g.drawRect(18 + i * 38, 70, 32, 32);
+            g.fillRect(slotX, slotY, 26, 26);
+            boolean occupied = i < inventory.length;
+            boolean equipped = occupied && inventory[i].equals(player.getEquippedDoorKey());
+            g.setColor(equipped ? new Color(250, 210, 90) : new Color(100, 100, 170));
+            g.drawRect(slotX, slotY, 26, 26);
+            if (occupied && player.getKeyImage() != null) {
+                g.drawImage(player.getKeyImage(), slotX + 5, slotY + 2, 16, 21, null);
+            }
+        }
+
+        g.setColor(new Color(255, 255, 255, 190));
+        g.drawString("FLASHLIGHT", 18, 139);
+        g.setColor(new Color(30, 32, 66));
+        g.fillRect(18, 144, 26, 26);
+        g.setColor(player.hasFlashlight() ? new Color(250, 210, 90) : new Color(100, 100, 170));
+        g.drawRect(18, 144, 26, 26);
+        if (player.hasFlashlight() && player.getFlashlightImage() != null) {
+            g.drawImage(player.getFlashlightImage(), 23, 149, 16, 16, null);
         }
 
         g.setColor(new Color(255, 255, 255, 170));
@@ -361,7 +471,7 @@ public class GamePanel extends JPanel implements ActionListener {
         g.setFont(new Font("Monospaced", Font.BOLD, 30));
         drawCentered(g, "You escaped through the " + escapedName + "!", getHeight() / 2 - 10);
         g.setFont(new Font("Monospaced", Font.PLAIN, 16));
-        drawCentered(g, "(Keys, puzzles and the Caretaker AI come in the next phases.)", getHeight() / 2 + 24);
+        drawCentered(g, "You found your way out.", getHeight() / 2 + 24);
         drawCentered(g, "Press E to play again.", getHeight() / 2 + 54);
     }
 

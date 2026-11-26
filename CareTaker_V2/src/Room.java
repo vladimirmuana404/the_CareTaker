@@ -53,19 +53,53 @@ public class Room {
     public void addHideable(String file, int col, int row, int w, int h, String text) {
         furniture.add(new Furniture(file, col, row, w, h, true, true, text));
     }
+    public void addKeyHiddenIn(String file, int col, int row, int w, int h, String text,
+                               String doorId, String locationHint, boolean hideable) {
+        String keyHint = "Hint: Check " + locationHint + " for a key.";
+        furniture.add(new Furniture(file, col, row, w, h, true, hideable,
+                text, doorId, keyHint));
+    }
+
+    public void addFlashlight(int col, int row) {
+        furniture.add(new Furniture("flashlight.png", col, row, 1, 1, true,
+                false, "A flashlight. Press L to switch it on or off.", null, null, true));
+    }
+
+    public ArrayList<String> getUnfoundKeyHints() {
+        ArrayList<String> hints = new ArrayList<String>();
+        for (Furniture item : furniture) {
+            if (item.hasKey()) {
+                hints.add(item.getKeyHint());
+            }
+        }
+        return hints;
+    }
     public void addDecor(String file, int col, int row, int w, int h) {
         furniture.add(new Furniture(file, col, row, w, h, false, false, ""));   // rugs: walk over them
     }
 
+    public void unlockDoor(String doorId) {
+        for (Door door : doors) {
+            if (door.getDoorId().equals(doorId)) {
+                door.unlock();
+            }
+        }
+    }
+
+    // Reuse a doorId on both sides of one passage so unlocking persists between rooms.
     // A door to another room. Put it in a wall tile (the border of the room).
-    public void addDoor(int col, int row, int direction, String targetRoom) {
+    public void addDoor(int col, int row, int direction, String targetRoom, String doorId) {
         map.setDoor(col, row);
-        doors.add(new Door(col, row, direction, targetRoom, null));
+        Door door = new Door(col, row, direction, targetRoom, null, doorId);
+        door.lock();
+        doors.add(door);
     }
 
     // A door that leads OUTSIDE (escape!).
-    public void addExit(int col, int row, int direction, String exitName) {
+    public void addExit(int col, int row, int direction, String exitName, String doorId) {
         map.setDoor(col, row);
-        doors.add(new Door(col, row, direction, null, exitName));
+        Door door = new Door(col, row, direction, null, exitName, doorId);
+        door.lock();
+        doors.add(door);
     }
 }
