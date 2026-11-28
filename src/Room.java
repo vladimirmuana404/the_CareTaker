@@ -1,0 +1,110 @@
+import java.util.ArrayList;
+
+// One room of the house. Only ONE room is on screen at a time (the full room,
+// centered in the window). Doors lead to the next room.
+public class Room {
+
+    // The window always fits 16 x 12 tiles. Smaller rooms are centered inside it.
+    public static final int SCREEN_COLS = 16;
+    public static final int SCREEN_ROWS = 12;
+
+    private String key;     // short id the doors use, e.g. "bedroom1"
+    private String name;    // shown on screen, e.g. "Master Bedroom"
+    private TileMap map;
+
+    // DATA STRUCTURE: ArrayLists of everything inside this room.
+    private ArrayList<Furniture> furniture = new ArrayList<Furniture>();
+    private ArrayList<Door> doors = new ArrayList<Door>();
+
+    private int startCol = 1;
+    private int startRow = 1;
+    private int caretakerCol = -1;   // -1 means "no Caretaker in this room"
+    private int caretakerRow = -1;
+
+    public Room(String key, String name, TileMap map) {
+        this.key = key;
+        this.name = name;
+        this.map = map;
+    }
+
+    // ---- getters (encapsulation) ----
+    public String getKey() { return key; }
+    public String getName() { return name; }
+    public TileMap getMap() { return map; }
+    public ArrayList<Furniture> getFurniture() { return furniture; }
+    public ArrayList<Door> getDoors() { return doors; }
+    public int getStartCol() { return startCol; }
+    public int getStartRow() { return startRow; }
+    public int getCaretakerCol() { return caretakerCol; }
+    public int getCaretakerRow() { return caretakerRow; }
+    public boolean hasCaretaker() { return caretakerCol >= 0; }
+
+    // How far the room is moved from the top-left of the window so it sits in the middle.
+    public int getOffsetX() { return (SCREEN_COLS - map.getCols()) * TileMap.TILE_SIZE / 2; }
+    public int getOffsetY() { return (SCREEN_ROWS - map.getRows()) * TileMap.TILE_SIZE / 2; }
+
+    // ---- small helper methods used by House.java to build rooms ----
+    public void setStart(int col, int row) { startCol = col; startRow = row; }
+    public void setCaretaker(int col, int row) { caretakerCol = col; caretakerRow = row; }
+
+    public void addSolid(String file, int col, int row, int w, int h, String text) {
+        furniture.add(new Furniture(file, col, row, w, h, true, false, text));
+    }
+    public void addHideable(String file, int col, int row, int w, int h, String text) {
+        furniture.add(new Furniture(file, col, row, w, h, true, true, text));
+    }
+    public void addKeyHiddenIn(String file, int col, int row, int w, int h, String text,
+                               String doorId, String locationHint, boolean hideable) {
+        String keyHint = "Hint: Check " + locationHint + " for a key.";
+        furniture.add(new Furniture(file, col, row, w, h, true, hideable,
+                text, doorId, keyHint));
+    }
+
+    public void addFlashlight(int col, int row) {
+        furniture.add(new Furniture("flashlight.png", col, row, 1, 1, true,
+                false, "A flashlight. Press F to switch it on or off.", null, null, true));
+    }
+
+    public void addBaseballBat(int col, int row) {
+        furniture.add(new Furniture("baseball_bat.png", col, row, 1, 1, true,
+                false, "A baseball bat.", null, null, false, true));
+    }
+
+    public ArrayList<String> getUnfoundKeyHints() {
+        ArrayList<String> hints = new ArrayList<String>();
+        for (Furniture item : furniture) {
+            if (item.hasKey()) {
+                hints.add(item.getKeyHint());
+            }
+        }
+        return hints;
+    }
+    public void addDecor(String file, int col, int row, int w, int h) {
+        furniture.add(new Furniture(file, col, row, w, h, false, false, ""));   // rugs: walk over them
+    }
+
+    public void unlockDoor(String doorId) {
+        for (Door door : doors) {
+            if (door.getDoorId().equals(doorId)) {
+                door.unlock();
+            }
+        }
+    }
+
+    // Reuse a doorId on both sides of one passage so unlocking persists between rooms.
+    // A door to another room. Put it in a wall tile (the border of the room).
+    public void addDoor(int col, int row, int direction, String targetRoom, String doorId) {
+        map.setDoor(col, row);
+        Door door = new Door(col, row, direction, targetRoom, null, doorId);
+        door.lock();
+        doors.add(door);
+    }
+
+    // A door that leads OUTSIDE (escape!).
+    public void addExit(int col, int row, int direction, String exitName, String doorId) {
+        map.setDoor(col, row);
+        Door door = new Door(col, row, direction, null, exitName, doorId);
+        door.lock();
+        doors.add(door);
+    }
+}
