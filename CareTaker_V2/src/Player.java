@@ -12,11 +12,39 @@ public class Player extends GameObject {
     public static final int DOWN = 1;
     public static final int LEFT = 2;
     public static final int RIGHT = 3;
+    public static final double MAX_STAMINA = 100.0;
+    public static final int INVENTORY_CAPACITY = 4;
+
+    private static final double STAMINA_DRAIN_PER_FRAME = 0.35;
+    private static final double STAMINA_RECOVERY_PER_FRAME = 0.2;
+
+    public static final class InventoryItem {
+        private final String doorId;
+        private final boolean flashlight;
+        private final boolean baseballBat;
+
+        private InventoryItem(String doorId, boolean flashlight, boolean baseballBat) {
+            this.doorId = doorId;
+            this.flashlight = flashlight;
+            this.baseballBat = baseballBat;
+        }
+
+        public boolean isFlashlight() { return flashlight; }
+        public boolean isBaseballBat() { return baseballBat; }
+        public boolean isDoorKey() { return doorId != null; }
+        public String getDoorId() { return doorId; }
+        public String getDisplayName() {
+            return flashlight ? "Flashlight"
+                    : baseballBat ? "Baseball bat" : doorId.replace('_', ' ');
+        }
+    }
 
     // OOP - ENCAPSULATION: private data, changed only through this class's methods.
     private int walkSpeed = 2;
     private int runSpeed = 4;
     private boolean running = false;   // Phase 4: running will make noise
+    private double stamina = MAX_STAMINA;
+    private boolean staminaExhausted;
     private int health = 3;            // shown as hearts in the HUD
     private int facing = DOWN;         // which way the player is looking
 
@@ -36,10 +64,11 @@ public class Player extends GameObject {
     private KeyHandler keys;
     private TileMap map;                                                  // current level's map
     private ArrayList<Furniture> furniture = new ArrayList<Furniture>();   // current level's furniture
-    private ArrayList<String> doorKeys = new ArrayList<String>();
-    private String equippedDoorKey;
+    private ArrayList<InventoryItem> inventory = new ArrayList<InventoryItem>();
+    private int selectedInventorySlot;
     private Image keyImage;
     private Image flashlightImage;
+    private Image baseballBatImage;
     private boolean hasFlashlight;
     private boolean flashlightOn;
 
@@ -81,6 +110,7 @@ public class Player extends GameObject {
         };
         keyImage = AssetLoader.load("images/items/bedroom_key.png");
         flashlightImage = AssetLoader.load("images/items/flashlight.png");
+        baseballBatImage = AssetLoader.load("images/items/baseball_bat.png");
         setFacing(DOWN);
     }
 
@@ -114,15 +144,32 @@ public class Player extends GameObject {
     }
 
     public void resetInventory() {
-        doorKeys.clear();
-        equippedDoorKey = null;
+        inventory.clear();
+        selectedInventorySlot = 0;
         hasFlashlight = false;
         flashlightOn = false;
     }
 
+    public void resetStamina() {
+        stamina = MAX_STAMINA;
+        staminaExhausted = false;
+    }
+
     // OOP - POLYMORPHISM: the player's own version of update()
     public void update() {
-        running = keys.run;
+        if (!keys.run) {
+            staminaExhausted = false;
+        }
+        boolean hasMovementInput = keys.up || keys.down || keys.left || keys.right;
+        running = keys.run && hasMovementInput && !staminaExhausted && stamina > 0;
+        if (running) {
+            stamina = Math.max(0, stamina - STAMINA_DRAIN_PER_FRAME);
+            if (stamina == 0) {
+                staminaExhausted = true;
+            }
+        } else {
+            stamina = Math.min(MAX_STAMINA, stamina + STAMINA_RECOVERY_PER_FRAME);
+        }
         int speed = running ? runSpeed : walkSpeed;
 
         int dx = 0;
@@ -239,20 +286,73 @@ public class Player extends GameObject {
         return nearest;
     }
 
-    // Pressing E: interact with the closest furniture.
+    public Furniture findNearestKey() {
+        Rectangle bounds = getBounds();
+        Furniture nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+
+        for (Furniture f : furniture) {
+            if (f.isKeyTouching(bounds)) {
+                Rectangle keyBounds = f.getKeyBounds();
+                double distance = Math.hypot(keyBounds.getCenterX() - bounds.getCenterX(),
+                                             keyBounds.getCenterY() - bounds.getCenterY());
+                if (distance < nearestDistance) {
+                    nearestDistance = distance;
+                    nearest = f;
+                }
+            }
+        }
+        return nearest;
+    }
+
+    // Pressing E picks up a touched key, reveals a hidden key, or interacts with furniture.
     private void interactWithNearestFurniture() {
-        Furniture nearest = findNearestFurniture();
-        if (nearest != null) {
-            if (nearest.takeFlashlight()) {
-                hasFlashlight = true;
-                flashlightOn = true;
-                showMessage("You picked up the flashlight! Press L to toggle it.");
+        Furniture key = findNearestKey();
+        if (key != null) {
+            if (!hasInventorySpace()) {
+                showMessage("Inventory full. Free a slot to pick up the key.");
                 return;
             }
-            String doorId = nearest.takeKeyDoorId();
-            if (doorId != null) {
-                foundDoorKey = doorId;
-                showMessage("You found a door key! It was added to your inventory.");
+            foundDoorKey = key.takeKeyDoorId();
+            showMessage("You picked up a key for " + foundDoorKey.replace('_', ' ') + ".");
+            return;
+        }
+
+        Furniture nearest = findNearestFurniture();
+        if (nearest != null) {
+            if (nearest.hasAvailableFlashlight()) {
+                if (!hasInventorySpace()) {
+                    showMessage("Inventory full. Free a slot to pick up the flashlight.");
+                    return;
+                }
+                if (!nearest.takeFlashlight()) {
+                    throw new IllegalStateException("Available flashlight could not be collected.");
+                }
+                hasFlashlight = true;
+                flashlightOn = true;
+                inventory.add(new InventoryItem(null, true, false));
+                showMessage("You picked up the flashlight! Press F to toggle it.");
+                return;
+            }
+            if (nearest.hasAvailableBaseballBat()) {
+                if (!hasInventorySpace()) {
+                    showMessage("Inventory full. Free a slot to pick up the baseball bat.");
+                    return;
+                }
+                if (!nearest.takeBaseballBat()) {
+                    throw new IllegalStateException("Available baseball bat could not be collected.");
+                }
+                int slot = inventory.size() + 1;
+                inventory.add(new InventoryItem(null, false, true));
+                showMessage("Bat added to slot " + slot + ". Select it and press E near the caretaker.");
+                return;
+            }
+            if (nearest.hasKey()) {
+                if (nearest.revealKey()) {
+                    showMessage("A key appeared beside it. Move over and press E to pick it up.");
+                } else {
+                    showMessage("The key is beside it. Move over and press E to pick it up.");
+                }
             } else {
                 showMessage(nearest.interact());
             }
@@ -274,35 +374,65 @@ public class Player extends GameObject {
         return result;
     }
 
-    public void addDoorKey(String doorId) {
-        if (!doorKeys.contains(doorId)) {
-            doorKeys.add(doorId);
-        }
-        equippedDoorKey = doorId;
-    }
-
-    public boolean equipDoorKey(String doorId) {
-        if (!doorKeys.contains(doorId)) {
+    public boolean addDoorKey(String doorId) {
+        if (doorId == null) {
             return false;
         }
-        equippedDoorKey = doorId;
+        if (hasDoorKey(doorId)) {
+            return true;
+        }
+        if (!hasInventorySpace()) {
+            return false;
+        }
+        inventory.add(new InventoryItem(doorId, false, false));
         return true;
     }
 
     public boolean hasDoorKey(String doorId) {
-        return doorKeys.contains(doorId);
+        for (InventoryItem item : inventory) {
+            if (item.isDoorKey() && item.getDoorId().equals(doorId)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void consumeDoorKey(String doorId) {
-        if (doorKeys.remove(doorId) && doorId.equals(equippedDoorKey)) {
-            equippedDoorKey = doorKeys.isEmpty() ? null : doorKeys.get(doorKeys.size() - 1);
+        for (int i = 0; i < inventory.size(); i++) {
+            InventoryItem item = inventory.get(i);
+            if (item.isDoorKey() && item.getDoorId().equals(doorId)) {
+                inventory.remove(i);
+                if (i < selectedInventorySlot) {
+                    selectedInventorySlot--;
+                }
+                return;
+            }
         }
     }
 
-    public ArrayList<String> getDoorKeys() { return doorKeys; }
-    public String getEquippedDoorKey() { return equippedDoorKey; }
+    public boolean hasInventorySpace() { return inventory.size() < INVENTORY_CAPACITY; }
+    public ArrayList<InventoryItem> getInventoryItems() {
+        return new ArrayList<InventoryItem>(inventory);
+    }
+    public InventoryItem getSelectedInventoryItem() {
+        return selectedInventorySlot < inventory.size() ? inventory.get(selectedInventorySlot) : null;
+    }
+    public int getSelectedInventorySlot() { return selectedInventorySlot; }
+    public void selectInventorySlot(int slot) {
+        if (slot < 0 || slot >= INVENTORY_CAPACITY) {
+            return;
+        }
+        selectedInventorySlot = slot;
+        InventoryItem item = getSelectedInventoryItem();
+        if (item == null) {
+            showMessage("Inventory slot " + (slot + 1) + " is empty.");
+        } else {
+            showMessage("Selected " + item.getDisplayName() + ".");
+        }
+    }
     public Image getKeyImage() { return keyImage; }
     public Image getFlashlightImage() { return flashlightImage; }
+    public Image getBaseballBatImage() { return baseballBatImage; }
     public boolean hasFlashlight() { return hasFlashlight; }
     public boolean isFlashlightOn() { return flashlightOn; }
 
@@ -316,6 +446,7 @@ public class Player extends GameObject {
 
     public String getMessage() { return message; }
     public boolean isRunning() { return running; }
+    public double getStamina() { return stamina; }
     public int getHealth() { return health; }
     public int getFacing() { return facing; }
 

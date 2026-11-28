@@ -62,7 +62,12 @@ public class Room {
 
     public void addFlashlight(int col, int row) {
         furniture.add(new Furniture("flashlight.png", col, row, 1, 1, true,
-                false, "A flashlight. Press L to switch it on or off.", null, null, true));
+                false, "A flashlight. Press F to switch it on or off.", null, null, true));
+    }
+
+    public void addBaseballBat(int col, int row) {
+        furniture.add(new Furniture("baseball_bat.png", col, row, 1, 1, true,
+                false, "A baseball bat.", null, null, false, true));
     }
 
     public ArrayList<String> getUnfoundKeyHints() {

@@ -15,6 +15,7 @@ import java.awt.geom.Arc2D;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.HashMap;
 import javax.swing.JPanel;
 import javax.swing.Timer;
 
@@ -22,6 +23,9 @@ import javax.swing.Timer;
 //   1. update()  -> move things, check collisions, check the doors
 //   2. repaint() -> draw everything again
 public class GamePanel extends JPanel implements ActionListener {
+
+    private static final int BASE_VIEW_WIDTH = Room.SCREEN_COLS * TileMap.TILE_SIZE;
+    private static final int BASE_VIEW_HEIGHT = Room.SCREEN_ROWS * TileMap.TILE_SIZE;
 
     private Timer timer;
     private KeyHandler keys = new KeyHandler();
@@ -34,6 +38,8 @@ public class GamePanel extends JPanel implements ActionListener {
     private House house = new House();
     private Room room; // the room the player is in right now
     private String currentKey; // key of that room, e.g. "bedroom1"
+    private HashMap<String, Caretaker> caretakers = new HashMap<String, Caretaker>();
+    private Caretaker caretaker;
 
     // DATA STRUCTURE: ArrayList of GameObject. It holds the furniture, doors,
     // Caretaker and player of the CURRENT room, so ONE loop can update and draw
@@ -48,10 +54,15 @@ public class GamePanel extends JPanel implements ActionListener {
     private boolean gameFinished = false;
     private String escapedName = ""; // which exit the player used
     private BufferedImage darknessOverlay;
+    private int viewportWidth = BASE_VIEW_WIDTH;
+    private int viewportHeight = BASE_VIEW_HEIGHT;
 
     private void startGame() {
         house = new House();
+        caretakers.clear();
         player.resetInventory();
+        player.resetStamina();
+        keys.inventorySlotPressed = -1;
         loadRoom(House.START_ROOM, null);
         gameFinished = false;
         darknessOn = menu.isDarknessOn();
@@ -61,6 +72,7 @@ public class GamePanel extends JPanel implements ActionListener {
 
     private void goToMenu() {
         keys.interactPressed = false;
+        keys.inventorySlotPressed = -1;
         keys.backPressed = false;
         gameFinished = false;
         menu.reset();
@@ -68,8 +80,7 @@ public class GamePanel extends JPanel implements ActionListener {
     }
 
     public GamePanel() {
-        setPreferredSize(new Dimension(Room.SCREEN_COLS * TileMap.TILE_SIZE,
-                Room.SCREEN_ROWS * TileMap.TILE_SIZE));
+        setPreferredSize(new Dimension(BASE_VIEW_WIDTH, BASE_VIEW_HEIGHT));
         setBackground(Color.BLACK);
         setFocusable(true);
         addKeyListener(keys);
@@ -115,9 +126,14 @@ public class GamePanel extends JPanel implements ActionListener {
         gameObjects.clear();
         gameObjects.addAll(room.getFurniture()); // rugs come first, so they draw underneath
         gameObjects.addAll(room.getDoors());
+        caretaker = null;
         if (room.hasCaretaker()) {
-            // Phase 4: the Caretaker will be ONE object that walks between rooms.
-            gameObjects.add(new Caretaker(room.getCaretakerCol(), room.getCaretakerRow()));
+            caretaker = caretakers.get(key);
+            if (caretaker == null) {
+                caretaker = new Caretaker(room.getCaretakerCol(), room.getCaretakerRow());
+                caretakers.put(key, caretaker);
+            }
+            gameObjects.add(caretaker);
         }
         gameObjects.add(player); // last = drawn on top
 
@@ -164,12 +180,26 @@ public class GamePanel extends JPanel implements ActionListener {
             return;
         }
 
+        if (keys.inventorySlotPressed >= 0) {
+            player.selectInventorySlot(keys.inventorySlotPressed);
+            keys.inventorySlotPressed = -1;
+        }
+
+        if (keys.interactPressed && useSelectedItemAtLockedDoor()) {
+            keys.interactPressed = false;
+        }
+        if (keys.interactPressed && useSelectedItemOnCaretaker()) {
+            keys.interactPressed = false;
+        }
+
         for (GameObject obj : gameObjects) {
             obj.update(); // each object runs ITS OWN update() (polymorphism)
         }
         String unlockedDoorId = player.consumeFoundDoorKey();
         if (unlockedDoorId != null) {
-            player.addDoorKey(unlockedDoorId);
+            if (!player.addDoorKey(unlockedDoorId)) {
+                throw new IllegalStateException("Picked-up key could not be stored in the inventory.");
+            }
             roomKeyHints = room.getUnfoundKeyHints();
             keyHintIndex = 0;
             keyHintTimer = 150;
@@ -194,24 +224,82 @@ public class GamePanel extends JPanel implements ActionListener {
         }
     }
 
+    private boolean useSelectedItemAtLockedDoor() {
+        for (Door d : room.getDoors()) {
+            if (!d.isLocked()) {
+                continue;
+            }
+            Rectangle nearDoor = new Rectangle(d.getX() - 12, d.getY() - 12,
+                    d.getWidth() + 24, d.getHeight() + 24);
+            if (!player.getBounds().intersects(nearDoor)) {
+                continue;
+            }
+
+            Player.InventoryItem selected = player.getSelectedInventoryItem();
+            if (selected == null) {
+                player.showMessage("Select a key from your inventory first.");
+            } else if (selected.isDoorKey() && selected.getDoorId().equals(d.getDoorId())) {
+                house.unlockDoor(d.getDoorId());
+                player.consumeDoorKey(d.getDoorId());
+                player.showMessage("You unlocked the door with the selected key.");
+            } else if (selected.isDoorKey()) {
+                player.showMessage("That key does not fit this door.");
+            } else {
+                player.showMessage("The selected item cannot unlock this door.");
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private boolean isNearLockedDoor() {
+        for (Door d : room.getDoors()) {
+            if (!d.isLocked()) {
+                continue;
+            }
+            Rectangle nearDoor = new Rectangle(d.getX() - 12, d.getY() - 12,
+                    d.getWidth() + 24, d.getHeight() + 24);
+            if (player.getBounds().intersects(nearDoor)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean useSelectedItemOnCaretaker() {
+        if (!isNearCaretaker()) {
+            return false;
+        }
+
+        Player.InventoryItem selected = player.getSelectedInventoryItem();
+        if (selected == null) {
+            player.showMessage("Select the baseball bat to hit the caretaker.");
+        } else if (selected.isBaseballBat()) {
+            caretaker.stun();
+            player.showMessage("The caretaker is stunned for "
+                    + Caretaker.STUN_DURATION_SECONDS + " seconds.");
+        } else {
+            player.showMessage("Select the baseball bat to hit the caretaker.");
+        }
+        return true;
+    }
+
+    private boolean isNearCaretaker() {
+        if (caretaker == null) {
+            return false;
+        }
+        Rectangle reach = new Rectangle(player.getX() - 14, player.getY() - 14,
+                player.getWidth() + 28, player.getHeight() + 28);
+        return reach.intersects(caretaker.getBounds());
+    }
+
     // Is the player walking through a door?
     private void checkDoors() {
         for (Door d : room.getDoors()) {
-            Rectangle nearDoor = new Rectangle(d.getX() - 12, d.getY() - 12,
-                    d.getWidth() + 24, d.getHeight() + 24);
-            if (d.isLocked() && player.getBounds().intersects(nearDoor)) {
-                if (player.equipDoorKey(d.getDoorId())) {
-                    house.unlockDoor(d.getDoorId());
-                    player.consumeDoorKey(d.getDoorId());
-                    player.showMessage("You unlocked the door with its key.");
-                } else if (player.getMessage().equals("")) {
-                    player.showMessage("You need this door's key.");
-                }
-            }
             if (player.getBounds().intersects(d.getBounds())) {
                 if (d.isLocked()) {
                     if (player.getMessage().equals("")) {
-                        player.showMessage("You need this door's key.");
+                        player.showMessage("Select its key, then press E to unlock this door.");
                     }
                 } else if (d.isExit()) {
                     gameFinished = true;
@@ -226,20 +314,32 @@ public class GamePanel extends JPanel implements ActionListener {
 
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
-        Graphics2D g2 = (Graphics2D) g;
+        int screenWidth = getWidth();
+        int screenHeight = getHeight();
+        if (screenWidth <= 0 || screenHeight <= 0) {
+            return;
+        }
+
+        double scale = Math.min((double) screenWidth / BASE_VIEW_WIDTH,
+                (double) screenHeight / BASE_VIEW_HEIGHT);
+        viewportWidth = (int) Math.ceil(screenWidth / scale);
+        viewportHeight = (int) Math.ceil(screenHeight / scale);
+
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.scale(scale, scale);
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         // 16-BIT LOOK: pictures are drawn small (16x16) and scaled up 3x.
         // NEAREST_NEIGHBOR keeps every pixel sharp instead of blurry.
         g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
 
         if (state == MENU) {
-    menu.draw(g2, getWidth(), getHeight());
-    return;
-}
+            menu.draw(g2, viewportWidth, viewportHeight);
+            g2.dispose();
+            return;
+        }
 
-        // Draw the room centered in the window (the rest of the window stays black).
-        int offsetX = room.getOffsetX();
-        int offsetY = room.getOffsetY();
+        int offsetX = (viewportWidth - room.getMap().getCols() * TileMap.TILE_SIZE) / 2;
+        int offsetY = (viewportHeight - room.getMap().getRows() * TileMap.TILE_SIZE) / 2;
         g2.translate(offsetX, offsetY);
         room.getMap().draw(g2); // 1. floor and walls
         for (GameObject obj : gameObjects) {
@@ -264,6 +364,7 @@ public class GamePanel extends JPanel implements ActionListener {
         if (gameFinished) {
             drawFinished(g2);
         }
+        g2.dispose();
     }
 
     // A small "E" key icon that floats above the player's head
@@ -272,7 +373,8 @@ public class GamePanel extends JPanel implements ActionListener {
         if (!player.getMessage().equals("")) {
             return; // hide it while a message is on screen
         }
-        if (player.findNearestFurniture() == null) {
+        if (player.findNearestFurniture() == null && player.findNearestKey() == null
+                && !isNearLockedDoor() && !isNearCaretaker()) {
             return; // nothing close enough
         }
 
@@ -295,13 +397,13 @@ public class GamePanel extends JPanel implements ActionListener {
     // Lights out: the whole screen goes almost completely black.
     private void drawBlackout(Graphics2D g) {
         g.setColor(new Color(0, 0, 0, 220));
-        g.fillRect(0, 0, getWidth(), getHeight());
+        g.fillRect(0, 0, viewportWidth, viewportHeight);
     }
 
     // Dark overlay with a soft beam of light in the direction the player faces.
     private void drawDarkness(Graphics2D g, int offsetX, int offsetY) {
-        int width = getWidth();
-        int height = getHeight();
+        int width = viewportWidth;
+        int height = viewportHeight;
         if (width <= 0 || height <= 0) {
             return;
         }
@@ -351,9 +453,9 @@ public class GamePanel extends JPanel implements ActionListener {
     // Top-left panel like the legend in your concept art.
     private void drawHud(Graphics2D g) {
         g.setColor(new Color(16, 18, 40, 225));
-        g.fillRect(10, 10, 212, 172);
+        g.fillRect(10, 10, 212, 190);
         g.setColor(new Color(90, 90, 160));
-        g.drawRect(10, 10, 212, 172);
+        g.drawRect(10, 10, 212, 190);
 
         // portrait
         g.setColor(new Color(40, 30, 40));
@@ -374,39 +476,53 @@ public class GamePanel extends JPanel implements ActionListener {
 
         g.setColor(new Color(255, 255, 255, 190));
         g.setFont(new Font("Monospaced", Font.PLAIN, 10));
-        g.drawString("KEYS", 18, 68);
-        String[] inventory = player.getDoorKeys().toArray(new String[0]);
-        for (int i = 0; i < 12; i++) {
-            int row = i / 6;
-            int col = i % 6;
-            int slotX = 18 + col * 31;
-            int slotY = 73 + row * 30;
-            g.setColor(new Color(30, 32, 66));
-            g.fillRect(slotX, slotY, 26, 26);
-            boolean occupied = i < inventory.length;
-            boolean equipped = occupied && inventory[i].equals(player.getEquippedDoorKey());
-            g.setColor(equipped ? new Color(250, 210, 90) : new Color(100, 100, 170));
-            g.drawRect(slotX, slotY, 26, 26);
-            if (occupied && player.getKeyImage() != null) {
-                g.drawImage(player.getKeyImage(), slotX + 5, slotY + 2, 16, 21, null);
-            }
+        g.drawString("STAMINA", 18, 68);
+        double staminaRatio = player.getStamina() / Player.MAX_STAMINA;
+        g.setColor(new Color(30, 32, 66));
+        g.fillRect(64, 58, 146, 10);
+        if (staminaRatio > 0) {
+            g.setColor(staminaRatio <= 0.25 ? new Color(220, 72, 76)
+                    : staminaRatio <= 0.5 ? new Color(238, 190, 70)
+                    : new Color(80, 196, 128));
+            g.fillRect(65, 59, (int) (144 * staminaRatio), 8);
         }
+        g.setColor(new Color(100, 100, 170));
+        g.drawRect(64, 58, 146, 10);
 
         g.setColor(new Color(255, 255, 255, 190));
-        g.drawString("FLASHLIGHT", 18, 139);
-        g.setColor(new Color(30, 32, 66));
-        g.fillRect(18, 144, 26, 26);
-        g.setColor(player.hasFlashlight() ? new Color(250, 210, 90) : new Color(100, 100, 170));
-        g.drawRect(18, 144, 26, 26);
-        if (player.hasFlashlight() && player.getFlashlightImage() != null) {
-            g.drawImage(player.getFlashlightImage(), 23, 149, 16, 16, null);
+        g.drawString("ITEMS (1-4)", 18, 82);
+        ArrayList<Player.InventoryItem> inventory = player.getInventoryItems();
+        for (int i = 0; i < Player.INVENTORY_CAPACITY; i++) {
+            int slotX = 18 + i * 42;
+            int slotY = 88;
+            Player.InventoryItem item = i < inventory.size() ? inventory.get(i) : null;
+            g.setColor(new Color(30, 32, 66));
+            g.fillRect(slotX, slotY, 30, 30);
+            boolean selected = i == player.getSelectedInventorySlot();
+            g.setColor(selected ? new Color(250, 210, 90) : new Color(100, 100, 170));
+            g.drawRect(slotX, slotY, 30, 30);
+            if (item != null && item.isFlashlight() && player.getFlashlightImage() != null) {
+                g.drawImage(player.getFlashlightImage(), slotX + 7, slotY + 7, 16, 16, null);
+            } else if (item != null && item.isBaseballBat() && player.getBaseballBatImage() != null) {
+                g.drawImage(player.getBaseballBatImage(), slotX + 5, slotY + 5, 20, 20, null);
+            } else if (item != null && item.isDoorKey() && player.getKeyImage() != null) {
+                g.drawImage(player.getKeyImage(), slotX + 7, slotY + 4, 16, 21, null);
+            }
+            g.setColor(new Color(255, 255, 255, 190));
+            g.drawString(Integer.toString(i + 1), slotX + 11, 130);
         }
+
+        Player.InventoryItem selectedItem = player.getSelectedInventoryItem();
+        String selectionLabel = selectedItem == null ? "Selected: Empty"
+                : "Selected: " + selectedItem.getDisplayName();
+        g.setColor(new Color(255, 255, 255, 190));
+        g.drawString(selectionLabel, 18, 148);
 
         g.setColor(new Color(255, 255, 255, 170));
         g.setFont(new Font("Monospaced", Font.PLAIN, 12));
-        String controls = "WASD move   SHIFT run   E interact   L light";
+        String controls = "WASD move   SHIFT run   1-4 select   E use   F light";
         int controlsWidth = g.getFontMetrics().stringWidth(controls);
-        g.drawString(controls, getWidth() - controlsWidth - 10, 24);
+        g.drawString(controls, viewportWidth - controlsWidth - 10, 24);
     }
 
     // DATA STRUCTURE: 2D array. A heart drawn as big pixels (0 = empty, 1 = red, 2
@@ -445,10 +561,10 @@ public class GamePanel extends JPanel implements ActionListener {
             return;
         }
         g.setColor(new Color(10, 10, 30, 215));
-        g.fillRect(120, getHeight() - 56, getWidth() - 240, 40);
+        g.fillRect(120, viewportHeight - 56, viewportWidth - 240, 40);
         g.setColor(Color.WHITE);
         g.setFont(new Font("Monospaced", Font.BOLD, 16));
-        drawCentered(g, message, getHeight() - 30);
+        drawCentered(g, message, viewportHeight - 30);
     }
 
     private void drawBanner(Graphics2D g) {
@@ -456,9 +572,9 @@ public class GamePanel extends JPanel implements ActionListener {
             return;
         }
         g.setColor(new Color(16, 18, 40, 230));
-        g.fillRect(getWidth() / 2 - 210, 150, 420, 50);
+        g.fillRect(viewportWidth / 2 - 210, 150, 420, 50);
         g.setColor(new Color(90, 90, 160));
-        g.drawRect(getWidth() / 2 - 210, 150, 420, 50);
+        g.drawRect(viewportWidth / 2 - 210, 150, 420, 50);
         g.setColor(Color.WHITE);
         g.setFont(new Font("Monospaced", Font.BOLD, 22));
         drawCentered(g, room.getName(), 183);
@@ -466,18 +582,18 @@ public class GamePanel extends JPanel implements ActionListener {
 
     private void drawFinished(Graphics2D g) {
         g.setColor(new Color(0, 0, 0, 215));
-        g.fillRect(0, 0, getWidth(), getHeight());
+        g.fillRect(0, 0, viewportWidth, viewportHeight);
         g.setColor(Color.WHITE);
         g.setFont(new Font("Monospaced", Font.BOLD, 30));
-        drawCentered(g, "You escaped through the " + escapedName + "!", getHeight() / 2 - 10);
+        drawCentered(g, "You escaped through the " + escapedName + "!", viewportHeight / 2 - 10);
         g.setFont(new Font("Monospaced", Font.PLAIN, 16));
-        drawCentered(g, "You found your way out.", getHeight() / 2 + 24);
-        drawCentered(g, "Press E to play again.", getHeight() / 2 + 54);
+        drawCentered(g, "You found your way out.", viewportHeight / 2 + 24);
+        drawCentered(g, "Press E to play again.", viewportHeight / 2 + 54);
     }
 
     // Helper: writes text in the horizontal middle of the panel.
     private void drawCentered(Graphics2D g, String text, int y) {
         FontMetrics fm = g.getFontMetrics();
-        g.drawString(text, (getWidth() - fm.stringWidth(text)) / 2, y);
+        g.drawString(text, (viewportWidth - fm.stringWidth(text)) / 2, y);
     }
 }

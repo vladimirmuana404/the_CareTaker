@@ -63,6 +63,7 @@ public class House {
             r.addDoor(11, 4, Door.EAST, "living", "bedroom1_living");
             r.addDecor("rug.png", 3, 3, 3, 2);
             r.addFlashlight(6, 6);
+            r.addBaseballBat(4, 6);
             r.addSolid("bed_purple.png", 1, 1, 2, 3, "A neatly made bed with purple sheets.");
             r.addSolid("nightstand.png", 3, 1, 1, 1, "A nightstand with a warm lamp.");
             r.addKeyHiddenIn("wardrobe.png", 7, 1, 2, 1, "An old wardrobe.",

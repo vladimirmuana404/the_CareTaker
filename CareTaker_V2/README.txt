@@ -12,13 +12,17 @@ RUN (open a terminal IN THIS FOLDER, not inside src):
 RUN IN AN IDE: open THIS folder as the project and run Main.java.
   The working directory must be this folder or the assets will not be found
   (the console prints MISSING: ... if that happens).
+  The game opens fullscreen; press Alt+F4 to close it.
 
 CONTROLS
-  WASD / Arrows = move   SHIFT = run   E = look at / interact with furniture
-  Find the flashlight near your starting position and press E to pick it up.
-  L = toggle the flashlight after picking it up
-  Each locked door has its own key hidden in furniture. Find a key with E to
-  add it to your inventory and equip it automatically.
+  WASD / Arrows = move   SHIFT = run (uses stamina; recovers when not running)
+  1-4 = select an inventory slot   E = interact / use the selected key
+  F = toggle the flashlight when you have picked it up
+  The four inventory slots are shared by keys and the flashlight. Hidden keys
+  appear beside furniture; touch one and press E to pick it up. Use the matching
+  selected key near a locked door and press E. Full inventory leaves pickups
+  where they are. The baseball bat is in the starting bedroom; select it and
+  press E near the caretaker to stun her for 15 seconds.
 
 HOW THE MAP WORKS
   The game shows ONE FULL ROOM at a time. Walk through a door (a gap in the wall)

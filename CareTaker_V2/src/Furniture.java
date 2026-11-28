@@ -1,6 +1,8 @@
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.Image;
+import java.awt.Rectangle;
 
 // OOP - INHERITANCE: Furniture IS-A GameObject.
 // OOP - ABSTRACTION: Furniture also implements Interactable (press E on it).
@@ -13,8 +15,12 @@ public class Furniture extends GameObject implements Interactable {
     private String description;   // text shown when the player presses E
     private String keyDoorId;
     private String keyHint;
+    private boolean keyRevealed;
+    private Image keyImage;
     private boolean flashlightPickup;
     private boolean flashlightCollected;
+    private boolean baseballBatPickup;
+    private boolean baseballBatCollected;
 
     // Position and size are given in TILES, then converted to pixels.
     public Furniture(String spriteFile, int col, int row, int widthInTiles, int heightInTiles,
@@ -32,6 +38,14 @@ public class Furniture extends GameObject implements Interactable {
     public Furniture(String spriteFile, int col, int row, int widthInTiles, int heightInTiles,
                      boolean solid, boolean hideable, String description,
                      String keyDoorId, String keyHint, boolean flashlightPickup) {
+        this(spriteFile, col, row, widthInTiles, heightInTiles, solid, hideable,
+                description, keyDoorId, keyHint, flashlightPickup, false);
+    }
+
+    public Furniture(String spriteFile, int col, int row, int widthInTiles, int heightInTiles,
+                     boolean solid, boolean hideable, String description,
+                     String keyDoorId, String keyHint, boolean flashlightPickup,
+                     boolean baseballBatPickup) {
         super(col * TileMap.TILE_SIZE, row * TileMap.TILE_SIZE,
               widthInTiles * TileMap.TILE_SIZE, heightInTiles * TileMap.TILE_SIZE);
         this.name = spriteFile.replace(".png", "");
@@ -40,10 +54,19 @@ public class Furniture extends GameObject implements Interactable {
         this.description = description;
         this.keyDoorId = keyDoorId;
         this.keyHint = keyHint;
+        if (keyDoorId != null) {
+            keyImage = AssetLoader.load("images/items/bedroom_key.png");
+        }
         this.flashlightPickup = flashlightPickup;
+        this.baseballBatPickup = baseballBatPickup;
 
         if (flashlightPickup) {
             setSprite(AssetLoader.load("images/items/flashlight.png"));
+            int spriteSize = TileMap.TILE_SIZE * 2 / 3;
+            setSpriteBox(spriteSize, spriteSize,
+                    (getWidth() - spriteSize) / 2, (getHeight() - spriteSize) / 2);
+        } else if (baseballBatPickup) {
+            setSprite(AssetLoader.load("images/items/baseball_bat.png"));
             int spriteSize = TileMap.TILE_SIZE * 2 / 3;
             setSpriteBox(spriteSize, spriteSize,
                     (getWidth() - spriteSize) / 2, (getHeight() - spriteSize) / 2);
@@ -53,24 +76,63 @@ public class Furniture extends GameObject implements Interactable {
         }
     }
 
-    public boolean isSolid() { return solid && !flashlightCollected; }
+    public boolean isSolid() { return solid && !flashlightCollected && !baseballBatCollected; }
     public boolean isHideable() { return hideable; }
     public boolean hasKey() { return keyDoorId != null; }
+    public boolean hasRevealedKey() { return keyDoorId != null && keyRevealed; }
     public String getKeyHint() { return keyHint; }
 
+    public boolean revealKey() {
+        if (keyDoorId == null || keyRevealed) {
+            return false;
+        }
+        keyRevealed = true;
+        return true;
+    }
+
+    public Rectangle getKeyBounds() {
+        int size = 24;
+        return new Rectangle(getX() + getWidth() + 4,
+                getY() + (getHeight() - size) / 2, size, size);
+    }
+
+    public boolean isKeyTouching(Rectangle bounds) {
+        return hasRevealedKey() && bounds.intersects(getKeyBounds());
+    }
+
     public String takeKeyDoorId() {
+        if (!keyRevealed) {
+            return null;
+        }
         String unlockedDoorId = keyDoorId;
         if (unlockedDoorId != null) {
             keyDoorId = null;
+            keyRevealed = false;
         }
         return unlockedDoorId;
     }
 
     public boolean takeFlashlight() {
-        if (!flashlightPickup || flashlightCollected) {
+        if (!hasAvailableFlashlight()) {
             return false;
         }
         flashlightCollected = true;
+        return true;
+    }
+
+    public boolean hasAvailableFlashlight() {
+        return flashlightPickup && !flashlightCollected;
+    }
+
+    public boolean hasAvailableBaseballBat() {
+        return baseballBatPickup && !baseballBatCollected;
+    }
+
+    public boolean takeBaseballBat() {
+        if (!hasAvailableBaseballBat()) {
+            return false;
+        }
+        baseballBatCollected = true;
         return true;
     }
 
@@ -88,23 +150,41 @@ public class Furniture extends GameObject implements Interactable {
 
     // OOP - POLYMORPHISM: Furniture's own version of draw()
     public void draw(Graphics2D g) {
-        if (flashlightCollected) {
+        if (flashlightCollected || baseballBatCollected) {
             return;
         }
-        if (drawSpriteIfAvailable(g)) {
+        if (!drawSpriteIfAvailable(g)) {
+            // PLACEHOLDER: colored box with the furniture name written on it
+            if (solid) {
+                g.setColor(new Color(110, 78, 50));
+            } else {
+                g.setColor(new Color(120, 40, 44));
+            }
+            g.fillRect(getX(), getY(), getWidth(), getHeight());
+            g.setColor(Color.BLACK);
+            g.drawRect(getX(), getY(), getWidth(), getHeight());
+            g.setColor(Color.WHITE);
+            g.setFont(new Font("Monospaced", Font.PLAIN, 11));
+            g.drawString(name, getX() + 4, getY() + 16);
+        }
+        drawRevealedKey(g);
+    }
+
+    private void drawRevealedKey(Graphics2D g) {
+        if (!hasRevealedKey()) {
             return;
         }
-        // PLACEHOLDER: colored box with the furniture name written on it
-        if (solid) {
-            g.setColor(new Color(110, 78, 50));
-        } else {
-            g.setColor(new Color(120, 40, 44));
+        Rectangle bounds = getKeyBounds();
+        if (keyImage != null) {
+            g.drawImage(keyImage, bounds.x, bounds.y, bounds.width, bounds.height, null);
+            return;
         }
-        g.fillRect(getX(), getY(), getWidth(), getHeight());
-        g.setColor(Color.BLACK);
-        g.drawRect(getX(), getY(), getWidth(), getHeight());
-        g.setColor(Color.WHITE);
-        g.setFont(new Font("Monospaced", Font.PLAIN, 11));
-        g.drawString(name, getX() + 4, getY() + 16);
+        g.setColor(new Color(250, 210, 90));
+        g.fillOval(bounds.x + 2, bounds.y + 5, 12, 12);
+        g.setColor(new Color(40, 34, 28));
+        g.fillOval(bounds.x + 6, bounds.y + 9, 4, 4);
+        g.setColor(new Color(250, 210, 90));
+        g.fillRect(bounds.x + 12, bounds.y + 9, 10, 4);
+        g.fillRect(bounds.x + 18, bounds.y + 13, 3, 5);
     }
 }
