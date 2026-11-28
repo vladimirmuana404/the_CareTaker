@@ -158,9 +158,9 @@ public class MainMenu {
 
         // 5. the list on the right
         if (screen == MAIN) {
-            drawItems(g, mainItems);
+            drawItems(g, mainItems, w, h);
         } else if (screen == SETTINGS) {
-            drawItems(g, getSettingsItems());
+            drawItems(g, getSettingsItems(), w, h);
         } else {
             drawCredits(g);
         }
@@ -293,25 +293,28 @@ public class MainMenu {
     }
 
     // Draws the list of choices. The selected one gets a red box and an arrow.
-    private void drawItems(Graphics2D g, String[] labels) {
+    private void drawItems(Graphics2D g, String[] labels, int w, int h) {
         g.setFont(new Font("Monospaced", Font.BOLD, 26));
+        int centerX = Math.round(w * (535f / 768));
+        centerX = Math.max(135, Math.min(w - 135, centerX));
         for (int i = 0; i < labels.length; i++) {
-            int centerY = 280 + i * 58;
+            int centerY = Math.round(h * ((280 + i * 58) / 576f));
+            int left = centerX - 135;
             if (i == selected) {
                 g.setColor(new Color(40, 8, 12, 210));
-                g.fillRect(400, centerY - 23, 270, 46);
+                g.fillRect(left, centerY - 23, 270, 46);
                 g.setColor(new Color(230, 50, 60));
                 for (int t = 0; t < 3; t++) {                       // 3 pixel thick border
-                    g.drawRect(400 + t, centerY - 23 + t, 270 - 2 * t, 46 - 2 * t);
+                    g.drawRect(left + t, centerY - 23 + t, 270 - 2 * t, 46 - 2 * t);
                 }
-                int[] xs = { 422, 422, 438 };                       // the arrow
+                int[] xs = { left + 22, left + 22, left + 38 };     // the arrow
                 int[] ys = { centerY - 9, centerY + 9, centerY };
                 g.fillPolygon(xs, ys, 3);
                 g.setColor(new Color(255, 96, 96));
             } else {
                 g.setColor(new Color(205, 205, 215));
             }
-            g.drawString(labels[i], 470, centerY + 9);
+            g.drawString(labels[i], left + 70, centerY + 9);
         }
     }
 

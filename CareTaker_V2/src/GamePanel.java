@@ -450,13 +450,8 @@ public class GamePanel extends JPanel implements ActionListener {
         g.drawImage(darknessOverlay, 0, 0, null);
     }
 
-    // Top-left panel like the legend in your concept art.
+    // HUD layout from the concept art.
     private void drawHud(Graphics2D g) {
-        g.setColor(new Color(16, 18, 40, 225));
-        g.fillRect(10, 10, 212, 190);
-        g.setColor(new Color(90, 90, 160));
-        g.drawRect(10, 10, 212, 190);
-
         // portrait
         g.setColor(new Color(40, 30, 40));
         g.fillRect(18, 18, 44, 44);
@@ -470,31 +465,16 @@ public class GamePanel extends JPanel implements ActionListener {
         }
 
         // hearts
+        int heartsX = viewportWidth - 87;
         for (int i = 0; i < 3; i++) {
-            drawHeart(g, 72 + i * 28, 30, i < player.getHealth());
+            drawHeart(g, heartsX + i * 28, 24, i < player.getHealth());
         }
 
-        g.setColor(new Color(255, 255, 255, 190));
-        g.setFont(new Font("Monospaced", Font.PLAIN, 10));
-        g.drawString("STAMINA", 18, 68);
-        double staminaRatio = player.getStamina() / Player.MAX_STAMINA;
-        g.setColor(new Color(30, 32, 66));
-        g.fillRect(64, 58, 146, 10);
-        if (staminaRatio > 0) {
-            g.setColor(staminaRatio <= 0.25 ? new Color(220, 72, 76)
-                    : staminaRatio <= 0.5 ? new Color(238, 190, 70)
-                    : new Color(80, 196, 128));
-            g.fillRect(65, 59, (int) (144 * staminaRatio), 8);
-        }
-        g.setColor(new Color(100, 100, 170));
-        g.drawRect(64, 58, 146, 10);
-
-        g.setColor(new Color(255, 255, 255, 190));
-        g.drawString("ITEMS (1-4)", 18, 82);
         ArrayList<Player.InventoryItem> inventory = player.getInventoryItems();
+        g.setFont(new Font("Monospaced", Font.PLAIN, 10));
         for (int i = 0; i < Player.INVENTORY_CAPACITY; i++) {
-            int slotX = 18 + i * 42;
-            int slotY = 88;
+            int slotX = 72 + i * 42;
+            int slotY = 18;
             Player.InventoryItem item = i < inventory.size() ? inventory.get(i) : null;
             g.setColor(new Color(30, 32, 66));
             g.fillRect(slotX, slotY, 30, 30);
@@ -509,20 +489,36 @@ public class GamePanel extends JPanel implements ActionListener {
                 g.drawImage(player.getKeyImage(), slotX + 7, slotY + 4, 16, 21, null);
             }
             g.setColor(new Color(255, 255, 255, 190));
-            g.drawString(Integer.toString(i + 1), slotX + 11, 130);
+            g.drawString(Integer.toString(i + 1), slotX + 11, 60);
         }
 
+        g.setColor(new Color(255, 255, 255, 190));
+        g.drawString("ITEMS (1-4)", 72, 74);
         Player.InventoryItem selectedItem = player.getSelectedInventoryItem();
         String selectionLabel = selectedItem == null ? "Selected: Empty"
                 : "Selected: " + selectedItem.getDisplayName();
+        g.drawString(selectionLabel, 72, 88);
+
+        int staminaY = viewportHeight - 30;
         g.setColor(new Color(255, 255, 255, 190));
-        g.drawString(selectionLabel, 18, 148);
+        g.drawString("STAMINA", 18, staminaY + 10);
+        double staminaRatio = player.getStamina() / Player.MAX_STAMINA;
+        g.setColor(new Color(30, 32, 66));
+        g.fillRect(64, staminaY, 146, 10);
+        if (staminaRatio > 0) {
+            g.setColor(staminaRatio <= 0.25 ? new Color(220, 72, 76)
+                    : staminaRatio <= 0.5 ? new Color(238, 190, 70)
+                    : new Color(80, 196, 128));
+            g.fillRect(65, staminaY + 1, (int) (144 * staminaRatio), 8);
+        }
+        g.setColor(new Color(100, 100, 170));
+        g.drawRect(64, staminaY, 146, 10);
 
         g.setColor(new Color(255, 255, 255, 170));
         g.setFont(new Font("Monospaced", Font.PLAIN, 12));
         String controls = "WASD move   SHIFT run   1-4 select   E use   F light";
         int controlsWidth = g.getFontMetrics().stringWidth(controls);
-        g.drawString(controls, viewportWidth - controlsWidth - 10, 24);
+        g.drawString(controls, viewportWidth - controlsWidth - 10, viewportHeight - 12);
     }
 
     // DATA STRUCTURE: 2D array. A heart drawn as big pixels (0 = empty, 1 = red, 2
