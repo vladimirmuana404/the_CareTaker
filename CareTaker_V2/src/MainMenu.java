@@ -9,23 +9,25 @@ import java.awt.geom.Point2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 
-// The main menu: PLAY, SETTINGS, CREDITS, QUIT.
-// It has three screens (the main list, the settings list and the credits).
+// The main menu, character selection, settings and credits screens.
 public class MainMenu {
 
-    // The three screens (just numbers with names).
+    // The menu screens.
     private static final int MAIN = 0;
     private static final int SETTINGS = 1;
     private static final int CREDITS = 2;
+    private static final int GENDER = 3;
 
     private int screen = MAIN;
     private int selected = 0;      // which item the arrow is on
 
     // DATA STRUCTURE: arrays of text, one entry per menu item.
-    private String[] mainItems = { "PLAY", "SETTINGS", "CREDITS", "QUIT" };
+    private String[] mainItems = { "NEW GAME", "LOAD GAME", "SETTINGS", "CREDITS", "QUIT" };
+    private String[] genderItems = { "MALE", "FEMALE", "BACK" };
 
     // ---- SETTINGS (add more here later) ----
     private boolean darknessOn = true;
+    private String notice = "";
 
     // ---- CREDITS: write your own names here ----
     private String[] creditLines = {
@@ -57,13 +59,20 @@ public class MainMenu {
     public void reset() {
         screen = MAIN;
         selected = 0;
+        notice = "";
     }
 
-    // Reads the keys. Returns "play", "quit", or "" if nothing special happened.
+    public void showNotice(String text) {
+        notice = text;
+    }
+
+    // Reads the keys. Returns an action when the player confirms a menu item.
     public String update(KeyHandler keys) {
         String action = "";
         if (screen == MAIN) {
             action = updateMain(keys);
+        } else if (screen == GENDER) {
+            action = updateGender(keys);
         } else if (screen == SETTINGS) {
             updateSettings(keys);
         } else {
@@ -95,15 +104,33 @@ public class MainMenu {
             return "";
         }
         if (selected == 0) {
-            return "play";
+            screen = GENDER;
+            selected = 0;
         } else if (selected == 1) {
+            return "load";
+        } else if (selected == 2) {
             screen = SETTINGS;
             selected = 0;
-        } else if (selected == 2) {
+        } else if (selected == 3) {
             screen = CREDITS;
             selected = 0;
         } else {
             return "quit";
+        }
+        return "";
+    }
+
+    private String updateGender(KeyHandler keys) {
+        moveSelection(keys, genderItems.length);
+        if (keys.backPressed) {
+            goBackToMain(0);
+        } else if (keys.confirmPressed) {
+            if (selected == 0) {
+                return "new_game_male";
+            } else if (selected == 1) {
+                return "new_game_female";
+            }
+            goBackToMain(0);
         }
         return "";
     }
@@ -114,17 +141,17 @@ public class MainMenu {
             if (selected == 0) {
                 darknessOn = !darknessOn;     // toggle the setting
             } else {
-                goBackToMain(1);
+                goBackToMain(2);
             }
         }
         if (keys.backPressed) {
-            goBackToMain(1);
+            goBackToMain(2);
         }
     }
 
     private void updateCredits(KeyHandler keys) {
         if (keys.confirmPressed || keys.backPressed) {
-            goBackToMain(2);
+            goBackToMain(3);
         }
     }
 
@@ -154,11 +181,18 @@ public class MainMenu {
         drawVignette(g, w, h);    // 3. dark edges
         if (screen == MAIN) {
             drawTitle(g, w, h);   // 4. THE CARETAKER
+        } else if (screen == GENDER) {
+            g.setFont(new Font("Monospaced", Font.BOLD, 24));
+            g.setColor(new Color(235, 220, 220));
+            drawCentered(g, "CHOOSE YOUR CHARACTER", Math.round(w * (535f / 768)),
+                    Math.round(h * (241f / 576)));
         }
 
         // 5. the list on the right
         if (screen == MAIN) {
             drawItems(g, mainItems, w, h);
+        } else if (screen == GENDER) {
+            drawItems(g, genderItems, w, h);
         } else if (screen == SETTINGS) {
             drawItems(g, getSettingsItems(), w, h);
         } else {
@@ -174,6 +208,10 @@ public class MainMenu {
         g.setFont(new Font("Monospaced", Font.PLAIN, 12));
         g.setColor(new Color(150, 150, 160));
         drawCentered(g, "W/S or UP/DOWN: choose     ENTER: select     ESC: back", w / 2 + 130, h - 22);
+        if (!notice.isEmpty()) {
+            g.setColor(new Color(255, 170, 120));
+            drawCentered(g, notice, w / 2 + 130, h - 44);
+        }
     }
 
     // The red light from the doorway slowly gets brighter and darker.
@@ -297,8 +335,9 @@ public class MainMenu {
         g.setFont(new Font("Monospaced", Font.BOLD, 26));
         int centerX = Math.round(w * (535f / 768));
         centerX = Math.max(135, Math.min(w - 135, centerX));
+        int spacing = Math.min(58, Math.max(36, (h - 340) / Math.max(1, labels.length - 1)));
         for (int i = 0; i < labels.length; i++) {
-            int centerY = Math.round(h * ((280 + i * 58) / 576f));
+            int centerY = Math.round(h * (280f / 576)) + i * spacing;
             int left = centerX - 135;
             if (i == selected) {
                 g.setColor(new Color(40, 8, 12, 210));

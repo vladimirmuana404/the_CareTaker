@@ -9,15 +9,19 @@ one at a time. To swap art: save a PNG with the SAME NAME and run again.
 Use PNG with a transparent background. Do not anti-alias or blur: crisp pixels!
 
 FILE (inside assets/)                 NATIVE SIZE   NOTES
-images/player/                        player sprites and directional walk frames
-images/player/player_down.png         facing down (front)
-images/player/player_up.png           facing up (back)
-images/player/player_left.png         facing left
-images/player/player_right.png        facing right
-images/player/Back_1.png - Back_4.png  walking away
-images/player/Front_2.png - Front_3.png walking toward the screen
-images/player/Left_1.png - Left_4.png  walking left
-images/player/Right_1.png - Right_4.png walking right
+images/player/male/                   male character and directional walk frames
+images/player/female/                 female character and directional walk frames
+images/player/<gender>/player_down.png  facing down (front)
+images/player/<gender>/player_up.png    facing up (back)
+images/player/<gender>/player_left.png  facing left
+images/player/<gender>/player_right.png facing right
+images/player/<gender>/Back_1.png - Back_4.png  walking away
+images/player/<gender>/Front_2.png - Front_3.png walking toward the screen
+images/player/<gender>/Left_1.png - Left_4.png  walking left
+images/player/<gender>/Right_1.png - Right_4.png walking right
+The female front-facing sprite is in images/player/female/player_down.png.
+The female down-walk uses this sprite; other directions currently use copies of
+the available shared frames until matching female directional art is added.
 images/caretaker.png                  16x16
 images/items/flashlight.png           16x16         starting-room flashlight pickup and inventory icon
 

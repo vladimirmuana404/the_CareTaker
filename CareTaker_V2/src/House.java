@@ -15,6 +15,10 @@ import java.util.HashMap;
 public class House {
 
     public static final String START_ROOM = "bedroom1";
+    private static final String[] ROOM_KEYS = {
+            "bedroom1", "living", "bedroom2", "bathroom", "hallway",
+            "kitchen", "storage", "electrical", "dining", "garage"
+    };
 
     private static final Color WOOD = new Color(92, 62, 42);
     private static final Color TILE = new Color(160, 144, 124);
@@ -26,6 +30,19 @@ public class House {
     // A room is built the first time you enter it, then kept (so it stays the same).
     private HashMap<String, Room> rooms = new HashMap<String, Room>();
     private HashSet<String> unlockedDoors = new HashSet<String>();
+
+    public static String[] getRoomKeys() {
+        return ROOM_KEYS.clone();
+    }
+
+    public static boolean isKnownRoom(String key) {
+        for (String roomKey : ROOM_KEYS) {
+            if (roomKey.equals(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     public Room getRoom(String key) {
         if (!rooms.containsKey(key)) {

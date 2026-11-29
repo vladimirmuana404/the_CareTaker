@@ -81,6 +81,24 @@ public class Furniture extends GameObject implements Interactable {
     public boolean hasKey() { return keyDoorId != null; }
     public boolean hasRevealedKey() { return keyDoorId != null && keyRevealed; }
     public String getKeyHint() { return keyHint; }
+    public String getKeyDoorId() { return keyDoorId; }
+    public boolean isFlashlightCollected() { return flashlightCollected; }
+    public boolean isBaseballBatCollected() { return baseballBatCollected; }
+
+    public void restoreSavedState(String savedKeyDoorId, boolean savedKeyRevealed,
+                                  boolean savedFlashlightCollected,
+                                  boolean savedBaseballBatCollected) {
+        if ((savedKeyDoorId != null && !savedKeyDoorId.equals(keyDoorId))
+                || (savedKeyRevealed && savedKeyDoorId == null)
+                || (savedFlashlightCollected && !flashlightPickup)
+                || (savedBaseballBatCollected && !baseballBatPickup)) {
+            throw new IllegalArgumentException("Saved furniture state does not match the room.");
+        }
+        keyDoorId = savedKeyDoorId;
+        keyRevealed = savedKeyRevealed;
+        flashlightCollected = savedFlashlightCollected;
+        baseballBatCollected = savedBaseballBatCollected;
+    }
 
     public boolean revealKey() {
         if (keyDoorId == null || keyRevealed) {

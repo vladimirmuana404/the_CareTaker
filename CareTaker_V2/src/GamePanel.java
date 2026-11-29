@@ -16,6 +16,9 @@ import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Properties;
+import java.io.IOException;
 import javax.swing.JPanel;
 import javax.swing.Timer;
 
@@ -53,30 +56,251 @@ public class GamePanel extends JPanel implements ActionListener {
     private boolean darknessOn = true; // press L to turn it off while testing art
     private boolean gameFinished = false;
     private String escapedName = ""; // which exit the player used
+    private long lastAutoSaveNanos;
     private BufferedImage darknessOverlay;
     private int viewportWidth = BASE_VIEW_WIDTH;
     private int viewportHeight = BASE_VIEW_HEIGHT;
 
-    private void startGame() {
+    private void startGame(String gender) {
         house = new House();
         caretakers.clear();
+        player.setGender(gender);
         player.resetInventory();
         player.resetStamina();
         keys.inventorySlotPressed = -1;
         loadRoom(House.START_ROOM, null);
         gameFinished = false;
+        escapedName = "";
         darknessOn = menu.isDarknessOn();
         keys.interactPressed = false;
         state = PLAYING;
+        lastAutoSaveNanos = System.nanoTime();
+        saveGame();
     }
 
     private void goToMenu() {
+        saveGame();
         keys.interactPressed = false;
         keys.inventorySlotPressed = -1;
         keys.backPressed = false;
         gameFinished = false;
         menu.reset();
         state = MENU;
+    }
+
+    public void saveGame() {
+        if (state != PLAYING) {
+            return;
+        }
+
+        try {
+            Properties data = new Properties();
+            data.setProperty("version", "1");
+            data.setProperty("gender", player.getGender());
+            data.setProperty("room", currentKey);
+            data.setProperty("player.x", Integer.toString(player.getX()));
+            data.setProperty("player.y", Integer.toString(player.getY()));
+            data.setProperty("player.facing", Integer.toString(player.getFacing()));
+            data.setProperty("player.stamina", Double.toString(player.getStamina()));
+            data.setProperty("player.selectedSlot", Integer.toString(player.getSelectedInventorySlot()));
+            data.setProperty("player.flashlightOn", Boolean.toString(player.isFlashlightOn()));
+            ArrayList<String> inventory = player.getInventorySaveData();
+            data.setProperty("player.inventory.count", Integer.toString(inventory.size()));
+            for (int i = 0; i < inventory.size(); i++) {
+                data.setProperty("player.inventory." + i, inventory.get(i));
+            }
+            data.setProperty("darknessOn", Boolean.toString(darknessOn));
+            data.setProperty("gameFinished", Boolean.toString(gameFinished));
+            data.setProperty("escapedName", escapedName);
+
+            HashSet<String> unlockedDoors = new HashSet<String>();
+            String[] roomKeys = House.getRoomKeys();
+            for (String roomKey : roomKeys) {
+                Room savedRoom = house.getRoom(roomKey);
+                String prefix = "room." + roomKey + ".";
+                ArrayList<Furniture> furniture = savedRoom.getFurniture();
+                data.setProperty(prefix + "furniture.count", Integer.toString(furniture.size()));
+                for (int i = 0; i < furniture.size(); i++) {
+                    Furniture item = furniture.get(i);
+                    String itemPrefix = prefix + "furniture." + i + ".";
+                    data.setProperty(itemPrefix + "key",
+                            item.getKeyDoorId() == null ? "" : item.getKeyDoorId());
+                    data.setProperty(itemPrefix + "keyRevealed",
+                            Boolean.toString(item.hasRevealedKey()));
+                    data.setProperty(itemPrefix + "flashlightCollected",
+                            Boolean.toString(item.isFlashlightCollected()));
+                    data.setProperty(itemPrefix + "baseballBatCollected",
+                            Boolean.toString(item.isBaseballBatCollected()));
+                }
+                for (Door door : savedRoom.getDoors()) {
+                    if (!door.isLocked()) {
+                        unlockedDoors.add(door.getDoorId());
+                    }
+                }
+            }
+            data.setProperty("doors.unlocked.count", Integer.toString(unlockedDoors.size()));
+            int doorIndex = 0;
+            for (String doorId : unlockedDoors) {
+                data.setProperty("doors.unlocked." + doorIndex++, doorId);
+            }
+
+            SaveGame.save(data);
+        } catch (IOException e) {
+            System.err.println("Unable to save game: " + e.getMessage());
+            if (state == PLAYING) {
+                player.showMessage("Save failed: " + e.getMessage());
+            } else {
+                menu.showNotice("Save failed: " + e.getMessage());
+            }
+        }
+    }
+
+    private void loadGame() {
+        try {
+            Properties data = SaveGame.load();
+            if (data == null) {
+                menu.showNotice("No saved game was found.");
+                return;
+            }
+            restoreGame(data);
+            menu.showNotice("");
+        } catch (IOException | IllegalArgumentException e) {
+            System.err.println("Unable to load game: " + e.getMessage());
+            menu.showNotice("Load failed: " + e.getMessage());
+        }
+    }
+
+    private void restoreGame(Properties data) {
+        if (!"1".equals(requiredProperty(data, "version"))) {
+            throw new IllegalArgumentException("Unsupported save version.");
+        }
+        String gender = requiredProperty(data, "gender");
+        if (!"male".equals(gender) && !"female".equals(gender)) {
+            throw new IllegalArgumentException("Saved character gender is invalid.");
+        }
+        String roomKey = requiredProperty(data, "room");
+        if (!House.isKnownRoom(roomKey)) {
+            throw new IllegalArgumentException("Saved room is unknown.");
+        }
+
+        house = new House();
+        caretakers.clear();
+        HashSet<String> knownDoorIds = new HashSet<String>();
+        String[] roomKeys = House.getRoomKeys();
+        for (String key : roomKeys) {
+            Room savedRoom = house.getRoom(key);
+            for (Door door : savedRoom.getDoors()) {
+                knownDoorIds.add(door.getDoorId());
+            }
+        }
+
+        int unlockedCount = parseInt(data, "doors.unlocked.count", 0, knownDoorIds.size());
+        for (int i = 0; i < unlockedCount; i++) {
+            String doorId = requiredProperty(data, "doors.unlocked." + i);
+            if (!knownDoorIds.contains(doorId)) {
+                throw new IllegalArgumentException("Saved door is unknown.");
+            }
+            house.unlockDoor(doorId);
+        }
+
+        for (String key : roomKeys) {
+            Room savedRoom = house.getRoom(key);
+            String prefix = "room." + key + ".";
+            ArrayList<Furniture> furniture = savedRoom.getFurniture();
+            int savedCount = parseInt(data, prefix + "furniture.count", 0, furniture.size());
+            if (savedCount != furniture.size()) {
+                throw new IllegalArgumentException("Saved room contents do not match this game version.");
+            }
+            for (int i = 0; i < furniture.size(); i++) {
+                String itemPrefix = prefix + "furniture." + i + ".";
+                String savedDoorKey = requiredProperty(data, itemPrefix + "key");
+                furniture.get(i).restoreSavedState(
+                        savedDoorKey.isEmpty() ? null : savedDoorKey,
+                        parseBoolean(data, itemPrefix + "keyRevealed"),
+                        parseBoolean(data, itemPrefix + "flashlightCollected"),
+                        parseBoolean(data, itemPrefix + "baseballBatCollected"));
+            }
+        }
+
+        Room roomToLoad = house.getRoom(roomKey);
+        int x = parseInt(data, "player.x", 0, BASE_VIEW_WIDTH - player.getWidth());
+        int y = parseInt(data, "player.y", 0, BASE_VIEW_HEIGHT - player.getHeight());
+        int facing = parseInt(data, "player.facing", Player.UP, Player.RIGHT);
+        int selectedSlot = parseInt(data, "player.selectedSlot", 0, Player.INVENTORY_CAPACITY - 1);
+        int inventoryCount = parseInt(data, "player.inventory.count", 0, Player.INVENTORY_CAPACITY);
+        ArrayList<String> inventory = new ArrayList<String>();
+        for (int i = 0; i < inventoryCount; i++) {
+            String savedItem = requiredProperty(data, "player.inventory." + i);
+            if (savedItem.startsWith("key:") && !knownDoorIds.contains(savedItem.substring(4))) {
+                throw new IllegalArgumentException("Saved inventory contains an unknown key.");
+            }
+            inventory.add(savedItem);
+        }
+        double stamina = parseDouble(data, "player.stamina", 0, Player.MAX_STAMINA);
+        boolean flashlightOn = parseBoolean(data, "player.flashlightOn");
+        boolean restoredDarkness = parseBoolean(data, "darknessOn");
+        boolean restoredFinished = parseBoolean(data, "gameFinished");
+        String restoredEscapeName = requiredProperty(data, "escapedName");
+
+        if (x + player.getWidth() > roomToLoad.getMap().getCols() * TileMap.TILE_SIZE
+                || y + player.getHeight() > roomToLoad.getMap().getRows() * TileMap.TILE_SIZE) {
+            throw new IllegalArgumentException("Saved player position is outside the room.");
+        }
+        if (restoredFinished && restoredEscapeName.isEmpty()) {
+            throw new IllegalArgumentException("Saved ending state is incomplete.");
+        }
+
+        player.setGender(gender);
+        loadRoom(roomKey, null);
+        player.restoreSavedState(inventory, selectedSlot, stamina, facing, x, y, flashlightOn);
+        darknessOn = restoredDarkness;
+        gameFinished = restoredFinished;
+        escapedName = restoredEscapeName;
+        keys.interactPressed = false;
+        keys.inventorySlotPressed = -1;
+        state = PLAYING;
+        lastAutoSaveNanos = System.nanoTime();
+    }
+
+    private String requiredProperty(Properties data, String key) {
+        String value = data.getProperty(key);
+        if (value == null) {
+            throw new IllegalArgumentException("Save data is missing " + key + ".");
+        }
+        return value;
+    }
+
+    private int parseInt(Properties data, String key, int minimum, int maximum) {
+        try {
+            int value = Integer.parseInt(requiredProperty(data, key));
+            if (value < minimum || value > maximum) {
+                throw new IllegalArgumentException("Save data value is out of range: " + key + ".");
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Save data value is invalid: " + key + ".");
+        }
+    }
+
+    private double parseDouble(Properties data, String key, double minimum, double maximum) {
+        try {
+            double value = Double.parseDouble(requiredProperty(data, key));
+            if (Double.isNaN(value) || Double.isInfinite(value)
+                    || value < minimum || value > maximum) {
+                throw new IllegalArgumentException("Save data value is out of range: " + key + ".");
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Save data value is invalid: " + key + ".");
+        }
+    }
+
+    private boolean parseBoolean(Properties data, String key) {
+        String value = requiredProperty(data, key);
+        if (!"true".equals(value) && !"false".equals(value)) {
+            throw new IllegalArgumentException("Save data value is invalid: " + key + ".");
+        }
+        return Boolean.parseBoolean(value);
     }
 
     public GamePanel() {
@@ -150,8 +374,12 @@ public class GamePanel extends JPanel implements ActionListener {
 
         if (state == MENU) {
             String action = menu.update(keys);
-            if (action.equals("play")) {
-                startGame();
+            if (action.equals("new_game_male")) {
+                startGame("male");
+            } else if (action.equals("new_game_female")) {
+                startGame("female");
+            } else if (action.equals("load")) {
+                loadGame();
             } else if (action.equals("quit")) {
                 System.exit(0);
             }
@@ -215,6 +443,10 @@ public class GamePanel extends JPanel implements ActionListener {
         }
 
         checkDoors();
+        if (System.nanoTime() - lastAutoSaveNanos >= 2_000_000_000L) {
+            lastAutoSaveNanos = System.nanoTime();
+            saveGame();
+        }
     }
 
     private void showNextKeyHint() {
@@ -304,6 +536,7 @@ public class GamePanel extends JPanel implements ActionListener {
                 } else if (d.isExit()) {
                     gameFinished = true;
                     escapedName = d.getExitName();
+                    saveGame();
                 } else {
                     loadRoom(d.getTargetRoom(), currentKey); // go to the next room
                 }

@@ -12,9 +12,13 @@ RUN (open a terminal IN THIS FOLDER, not inside src):
 RUN IN AN IDE: open THIS folder as the project and run Main.java.
   The working directory must be this folder or the assets will not be found
   (the console prints MISSING: ... if that happens).
-  The game opens fullscreen; press Alt+F4 to close it.
+  The game opens in a centered window; press Alt+F4 to close it.
+  Choose NEW GAME to select a character, or LOAD GAME to resume the autosave.
+  Progress is saved every two seconds, when returning to the menu, and when closing.
+  The save file is created as savegame.properties in this folder.
 
 CONTROLS
+  W/S or UP/DOWN = menu selection   ENTER = select   ESC = back
   WASD / Arrows = move   SHIFT = run (uses stamina; recovers when not running)
   1-4 = select an inventory slot   E = interact / use the selected key
   F = toggle the flashlight when you have picked it up
