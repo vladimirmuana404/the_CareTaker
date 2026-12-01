@@ -67,6 +67,8 @@ public class GamePanel extends JPanel implements ActionListener {
     private boolean darknessOn = true; // press L to turn it off while testing art
     private boolean gameFinished = false;
     private boolean gameLost = false;
+    private boolean playerCaught;
+    private long respawnAtNanos;
     private String escapedName = ""; // which exit the player used
     private long lastAutoSaveNanos;
     private BufferedImage darknessOverlay;
@@ -77,14 +79,16 @@ public class GamePanel extends JPanel implements ActionListener {
         house = new House();
         visitedRooms.clear();
         visitedRooms.add("living");
-        Room caretakerHome = house.getRoom("living");
+        Room caretakerHome = house.getRoom(House.CARETAKER_HOME_ROOM);
         caretaker = new Caretaker(caretakerHome.getCaretakerCol(), caretakerHome.getCaretakerRow());
         caretakerRoomKey = caretakerHome.getKey();
         playerHidden = false;
+        playerCaught = false;
         hidingSpot = null;
         player.setGender(gender);
         player.resetInventory();
         player.resetStamina();
+        player.resetHealth();
         keys.inventorySlotPressed = -1;
         keys.hidePressed = false;
         loadRoom(House.START_ROOM, null);
@@ -99,6 +103,11 @@ public class GamePanel extends JPanel implements ActionListener {
     }
 
     private void goToMenu() {
+        if (playerCaught && player.getHealth() == 0) {
+            gameFinished = true;
+            gameLost = true;
+        }
+        playerCaught = false;
         saveGame();
         keys.interactPressed = false;
         keys.hidePressed = false;
@@ -125,6 +134,7 @@ public class GamePanel extends JPanel implements ActionListener {
             data.setProperty("player.y", Integer.toString(player.getY()));
             data.setProperty("player.facing", Integer.toString(player.getFacing()));
             data.setProperty("player.stamina", Double.toString(player.getStamina()));
+            data.setProperty("player.health", Integer.toString(player.getHealth()));
             data.setProperty("player.selectedSlot", Integer.toString(player.getSelectedInventorySlot()));
             data.setProperty("player.flashlightOn", Boolean.toString(player.isFlashlightOn()));
             ArrayList<String> inventory = player.getInventorySaveData();
@@ -308,6 +318,8 @@ public class GamePanel extends JPanel implements ActionListener {
             inventory.add(savedItem);
         }
         double stamina = parseDouble(data, "player.stamina", 0, Player.MAX_STAMINA);
+        int health = data.containsKey("player.health")
+                ? parseInt(data, "player.health", 0, 3) : 3;
         boolean flashlightOn = parseBoolean(data, "player.flashlightOn");
         boolean restoredDarkness = parseBoolean(data, "darknessOn");
         boolean restoredFinished = parseBoolean(data, "gameFinished");
@@ -330,7 +342,7 @@ public class GamePanel extends JPanel implements ActionListener {
                 || y + player.getHeight() > roomToLoad.getMap().getRows() * TileMap.TILE_SIZE) {
             throw new IllegalArgumentException("Saved player position is outside the room.");
         }
-        if (restoredFinished && restoredEscapeName.isEmpty()) {
+        if (restoredFinished && !restoredLost && restoredEscapeName.isEmpty()) {
             throw new IllegalArgumentException("Saved ending state is incomplete.");
         }
 
@@ -361,7 +373,8 @@ public class GamePanel extends JPanel implements ActionListener {
         }
         player.setGender(gender);
         loadRoom(roomKey, null);
-        player.restoreSavedState(inventory, selectedSlot, stamina, facing, x, y, flashlightOn);
+        player.restoreSavedState(inventory, selectedSlot, stamina, health,
+                facing, x, y, flashlightOn);
         playerHidden = restoredHidden;
         hidingSpot = null;
         if (restoredHidden) {
@@ -376,8 +389,9 @@ public class GamePanel extends JPanel implements ActionListener {
             hideReturnFacing = parseInt(data, "player.hideReturnFacing", Player.UP, Player.RIGHT);
         }
         darknessOn = restoredDarkness;
-        gameFinished = restoredFinished;
-        gameLost = restoredLost;
+        gameFinished = restoredFinished || health == 0;
+        gameLost = restoredLost || health == 0;
+        playerCaught = false;
         escapedName = restoredEscapeName;
         keys.interactPressed = false;
         keys.hidePressed = false;
@@ -604,6 +618,20 @@ public class GamePanel extends JPanel implements ActionListener {
             return;
         }
 
+        if (playerCaught) {
+            if (System.nanoTime() < respawnAtNanos) {
+                return;
+            }
+            playerCaught = false;
+            if (player.getHealth() == 0) {
+                gameFinished = true;
+                gameLost = true;
+                saveGame();
+                return;
+            }
+            return;
+        }
+
         if (keys.inventorySlotPressed >= 0) {
             player.selectInventorySlot(keys.inventorySlotPressed);
             keys.inventorySlotPressed = -1;
@@ -645,11 +673,20 @@ public class GamePanel extends JPanel implements ActionListener {
         if (!playerHidden && caretakerRoomKey.equals(currentKey)
                 && caretaker.getBounds().intersects(player.getBounds())
                 && !caretaker.isStunned()) {
-            gameFinished = true;
-            gameLost = true;
-            escapedName = "";
+            player.loseHeart();
+            playerCaught = true;
+            respawnAtNanos = System.nanoTime() + 2_000_000_000L;
+            playerHidden = false;
+            hidingSpot = null;
+            Room caretakerHome = house.getRoom(House.CARETAKER_HOME_ROOM);
+            caretakerRoomKey = caretakerHome.getKey();
+            caretaker.enterRoom(caretakerHome.getCaretakerCol(),
+                    caretakerHome.getCaretakerRow(), caretakerHome.getMap(),
+                    caretakerHome.getFurniture(), null);
+            loadRoom(House.START_ROOM, null);
             saveGame();
             keys.interactPressed = false;
+            keys.hidePressed = false;
             return;
         }
         String unlockedDoorId = player.consumeFoundDoorKey();
@@ -1104,7 +1141,9 @@ public class GamePanel extends JPanel implements ActionListener {
         drawHud(g2); // 4. portrait, hearts, inventory slots
         drawMessage(g2); // 5. messages from the player
         drawBanner(g2); // 6. room name
-        if (gameFinished) {
+        if (playerCaught) {
+            drawCaught(g2);
+        } else if (gameFinished) {
             drawFinished(g2);
         }
         g2.dispose();
@@ -1336,6 +1375,16 @@ public class GamePanel extends JPanel implements ActionListener {
             drawCentered(g, "You found your way out.", viewportHeight / 2 + 24);
         }
         drawCentered(g, "Press E to play again.", viewportHeight / 2 + 54);
+    }
+
+    private void drawCaught(Graphics2D g) {
+        g.setColor(new Color(0, 0, 0, 215));
+        g.fillRect(0, 0, viewportWidth, viewportHeight);
+        g.setColor(Color.WHITE);
+        g.setFont(new Font("Monospaced", Font.BOLD, 24));
+        drawCentered(g, "The caretaker caught you.", viewportHeight / 2 - 8);
+        g.setFont(new Font("Monospaced", Font.PLAIN, 16));
+        drawCentered(g, "Respawning...", viewportHeight / 2 + 24);
     }
 
     // Helper: writes text in the horizontal middle of the panel.

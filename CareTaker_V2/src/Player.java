@@ -173,6 +173,14 @@ public class Player extends GameObject {
         staminaExhausted = false;
     }
 
+    public void resetHealth() {
+        health = 3;
+    }
+
+    public void loseHeart() {
+        health = Math.max(0, health - 1);
+    }
+
     // OOP - POLYMORPHISM: the player's own version of update()
     public void update() {
         if (!keys.run) {
@@ -489,11 +497,12 @@ public class Player extends GameObject {
     }
 
     public void restoreSavedState(ArrayList<String> savedItems, int selectedSlot,
-                                  double savedStamina, int savedFacing,
+                                  double savedStamina, int savedHealth, int savedFacing,
                                   int savedX, int savedY, boolean savedFlashlightOn) {
         if (savedItems.size() > INVENTORY_CAPACITY
                 || selectedSlot < 0 || selectedSlot >= INVENTORY_CAPACITY
                 || savedStamina < 0 || savedStamina > MAX_STAMINA
+                || savedHealth < 0 || savedHealth > 3
                 || savedFacing < UP || savedFacing > RIGHT
                 || savedX < 0 || savedY < 0) {
             throw new IllegalArgumentException("Saved player state is out of range.");
@@ -524,6 +533,7 @@ public class Player extends GameObject {
         inventory.addAll(restoredItems);
         selectedInventorySlot = selectedSlot;
         stamina = savedStamina;
+        health = savedHealth;
         staminaExhausted = false;
         running = false;
         hasFlashlight = restoredFlashlight;

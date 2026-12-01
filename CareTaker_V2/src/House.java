@@ -15,6 +15,7 @@ import java.util.HashMap;
 public class House {
 
     public static final String START_ROOM = "bedroom1";
+    public static final String CARETAKER_HOME_ROOM = "bedroom2";
     public static final String PUZZLE_EXIT_DOOR_ID = "living_back_exit";
     public static final String PUZZLE_EXIT_CODE = "4729";
     public static final int PUZZLE_PAPER_COUNT = 4;
@@ -94,7 +95,6 @@ public class House {
         } else if (key.equals("living")) {
             r = newRoom(key, "Living Room", 16, 11, "floor_wood.png", WOOD);
             r.setStart(7, 5);
-            r.setCaretaker(3, 6);
             r.addExit(7, 0, Door.NORTH, "Back Exit", "living_back_exit");
             r.addDoor(7, 10, Door.SOUTH, "hallway", "living_hallway");
             r.addDoor(0, 5, Door.WEST, "bedroom1", "bedroom1_living");
@@ -115,6 +115,7 @@ public class House {
         } else if (key.equals("bedroom2")) {
             r = newRoom(key, "Bedroom 2", 12, 9, "floor_wood.png", WOOD);
             r.setStart(2, 4);
+            r.setCaretaker(9, 5);
             r.addDoor(0, 4, Door.WEST, "living", "living_bedroom2");
             r.addDecor("rug.png", 4, 5, 3, 2);
             r.addSolid("desk.png", 1, 1, 2, 1, "A desk with scratched initials.");
