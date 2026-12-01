@@ -18,7 +18,8 @@ RUN IN AN IDE: open THIS folder as the project and run Main.java.
   The save file is created as savegame.properties in this folder.
 
 CONTROLS
-  W/S or UP/DOWN = menu selection   ENTER = select   ESC = back
+  Mouse = hover/click menu buttons   W/S or UP/DOWN = menu selection
+  ENTER = select   ESC = back
   WASD / Arrows = move   SHIFT = run (uses stamina; recovers when not running)
   1-4 = select an inventory slot   E = interact / use the selected key
   H = hide near a hiding spot; move, press H again, or press E to come out
@@ -28,6 +29,10 @@ CONTROLS
   selected key near a locked door and press E. Full inventory leaves pickups
   where they are. The baseball bat is in the starting bedroom; select it and
   press E near the caretaker to stun her for 15 seconds.
+  The Back Exit keeps its padlock but uses a number puzzle instead of a key:
+  read the shape guide in the Master Bedroom, then find and read all four
+  numbered scratched papers. Press E at the Back Exit padlock to enter the
+  four-digit code. The Front and Garage exits still use their keys.
 
 HOW THE MAP WORKS
   The game shows ONE FULL ROOM at a time. Walk through a door (a gap in the wall)
@@ -45,7 +50,7 @@ HOW THE MAP WORKS
   Doors start locked. Find the key for a specific door by standing near its
   hiding place and pressing E. The equipped key unlocks its door when you get
   close; unlocked doorways stay unlocked from both rooms. Green arrows with a
-  name tag are exits; each exit has its own hidden key.
+  name tag are exits.
 
 FILES
   House.java   builds all 10 rooms (furniture and doors). Edit this to change the house.

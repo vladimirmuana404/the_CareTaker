@@ -2,6 +2,7 @@ import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.Image;
+import java.awt.Polygon;
 import java.awt.Rectangle;
 
 // OOP - INHERITANCE: Furniture IS-A GameObject.
@@ -21,6 +22,10 @@ public class Furniture extends GameObject implements Interactable {
     private boolean flashlightCollected;
     private boolean baseballBatPickup;
     private boolean baseballBatCollected;
+    private String puzzleShape;
+    private int puzzleOrder;
+    private boolean shapeGuide;
+    private boolean puzzleDiscovered;
 
     // Position and size are given in TILES, then converted to pixels.
     public Furniture(String spriteFile, int col, int row, int widthInTiles, int heightInTiles,
@@ -76,6 +81,24 @@ public class Furniture extends GameObject implements Interactable {
         }
     }
 
+    public Furniture(int col, int row, String puzzleShape, int puzzleOrder,
+                     boolean shapeGuide) {
+        super(col * TileMap.TILE_SIZE, row * TileMap.TILE_SIZE,
+                TileMap.TILE_SIZE, TileMap.TILE_SIZE);
+        if (shapeGuide ? puzzleShape != null || puzzleOrder != 0
+                : !isKnownPuzzleShape(puzzleShape) || puzzleOrder < 1
+                        || puzzleOrder > House.PUZZLE_PAPER_COUNT) {
+            throw new IllegalArgumentException("Invalid puzzle note.");
+        }
+        this.name = shapeGuide ? "shape guide" : "scratched paper";
+        this.solid = false;
+        this.hideable = false;
+        this.description = "";
+        this.puzzleShape = puzzleShape;
+        this.puzzleOrder = puzzleOrder;
+        this.shapeGuide = shapeGuide;
+    }
+
     public boolean isSolid() { return solid && !flashlightCollected && !baseballBatCollected; }
     public boolean isHideable() { return hideable; }
     public boolean hasKey() { return keyDoorId != null; }
@@ -84,20 +107,55 @@ public class Furniture extends GameObject implements Interactable {
     public String getKeyDoorId() { return keyDoorId; }
     public boolean isFlashlightCollected() { return flashlightCollected; }
     public boolean isBaseballBatCollected() { return baseballBatCollected; }
+    public boolean isPuzzleNote() { return shapeGuide || puzzleShape != null; }
+    public boolean isShapeGuide() { return shapeGuide; }
+    public boolean isScratchedPaper() { return puzzleShape != null; }
+    public boolean isPuzzleDiscovered() { return puzzleDiscovered; }
+
+    public String getPuzzleNoteText() {
+        if (shapeGuide) {
+            return "Shape guide\nTriangle = 4\nCircle = 7\nSquare = 2\nStar = 9\n"
+                    + "Use the numbered papers in order.";
+        }
+        return "Scratched paper " + puzzleOrder + " of " + House.PUZZLE_PAPER_COUNT
+                + "\nThe shape is a " + puzzleShape.toLowerCase() + ".";
+    }
+
+    public void discoverPuzzleNote() {
+        if (!isPuzzleNote()) {
+            throw new IllegalStateException("This furniture is not a puzzle note.");
+        }
+        puzzleDiscovered = true;
+    }
 
     public void restoreSavedState(String savedKeyDoorId, boolean savedKeyRevealed,
                                   boolean savedFlashlightCollected,
                                   boolean savedBaseballBatCollected) {
+        restoreSavedState(savedKeyDoorId, savedKeyRevealed, savedFlashlightCollected,
+                savedBaseballBatCollected, false);
+    }
+
+    public void restoreSavedState(String savedKeyDoorId, boolean savedKeyRevealed,
+                                  boolean savedFlashlightCollected,
+                                  boolean savedBaseballCollected,
+                                  boolean savedPuzzleDiscovered) {
         if ((savedKeyDoorId != null && !savedKeyDoorId.equals(keyDoorId))
                 || (savedKeyRevealed && savedKeyDoorId == null)
                 || (savedFlashlightCollected && !flashlightPickup)
-                || (savedBaseballBatCollected && !baseballBatPickup)) {
+                || (savedBaseballCollected && !baseballBatPickup)
+                || (savedPuzzleDiscovered && !isPuzzleNote())) {
             throw new IllegalArgumentException("Saved furniture state does not match the room.");
         }
         keyDoorId = savedKeyDoorId;
         keyRevealed = savedKeyRevealed;
         flashlightCollected = savedFlashlightCollected;
-        baseballBatCollected = savedBaseballBatCollected;
+        baseballBatCollected = savedBaseballCollected;
+        puzzleDiscovered = savedPuzzleDiscovered;
+    }
+
+    private static boolean isKnownPuzzleShape(String shape) {
+        return "TRIANGLE".equals(shape) || "CIRCLE".equals(shape)
+                || "SQUARE".equals(shape) || "STAR".equals(shape);
     }
 
     public boolean revealKey() {
@@ -168,6 +226,10 @@ public class Furniture extends GameObject implements Interactable {
 
     // OOP - POLYMORPHISM: Furniture's own version of draw()
     public void draw(Graphics2D g) {
+        if (isPuzzleNote()) {
+            drawPuzzleNote(g);
+            return;
+        }
         if (flashlightCollected || baseballBatCollected) {
             return;
         }
@@ -186,6 +248,51 @@ public class Furniture extends GameObject implements Interactable {
             g.drawString(name, getX() + 4, getY() + 16);
         }
         drawRevealedKey(g);
+    }
+
+    private void drawPuzzleNote(Graphics2D g) {
+        int x = getX() + 5;
+        int y = getY() + 5;
+        int width = getWidth() - 10;
+        int height = getHeight() - 10;
+        g.setColor(new Color(0, 0, 0, 90));
+        g.fillRect(x + 2, y + 2, width, height);
+        g.setColor(shapeGuide ? new Color(225, 214, 176) : new Color(239, 230, 202));
+        g.fillRect(x, y, width, height);
+        g.setColor(puzzleDiscovered ? new Color(80, 120, 74) : new Color(92, 72, 54));
+        g.drawRect(x, y, width, height);
+        if (shapeGuide) {
+            g.setColor(new Color(92, 72, 54));
+            g.drawLine(x + 4, y + 5, x + width - 4, y + 5);
+            g.drawLine(x + 4, y + 9, x + width - 4, y + 9);
+            g.drawLine(x + 4, y + 13, x + width - 4, y + 13);
+            g.drawLine(x + 4, y + 17, x + width - 4, y + 17);
+        } else {
+            g.setColor(new Color(114, 43, 42));
+            g.setFont(new Font("Monospaced", Font.BOLD, 8));
+            g.drawString(Integer.toString(puzzleOrder), x + 2, y + 7);
+            drawPuzzleShape(g, puzzleShape, x + width / 2 + 2, y + height / 2 + 2, 7);
+        }
+    }
+
+    private void drawPuzzleShape(Graphics2D g, String shape, int centerX, int centerY, int size) {
+        if ("CIRCLE".equals(shape)) {
+            g.fillOval(centerX - size, centerY - size, size * 2, size * 2);
+        } else if ("SQUARE".equals(shape)) {
+            g.fillRect(centerX - size, centerY - size, size * 2, size * 2);
+        } else if ("TRIANGLE".equals(shape)) {
+            g.fillPolygon(new int[] { centerX, centerX - size, centerX + size },
+                    new int[] { centerY - size, centerY + size, centerY + size }, 3);
+        } else {
+            Polygon star = new Polygon();
+            for (int i = 0; i < 10; i++) {
+                double angle = -Math.PI / 2 + i * Math.PI / 5;
+                int radius = i % 2 == 0 ? size : size / 2;
+                star.addPoint(centerX + (int) (Math.cos(angle) * radius),
+                        centerY + (int) (Math.sin(angle) * radius));
+            }
+            g.fillPolygon(star);
+        }
     }
 
     private void drawRevealedKey(Graphics2D g) {

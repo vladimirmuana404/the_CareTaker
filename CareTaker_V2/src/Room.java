@@ -70,6 +70,14 @@ public class Room {
                 false, "A baseball bat.", null, null, false, true));
     }
 
+    public void addShapeGuide(int col, int row) {
+        furniture.add(new Furniture(col, row, null, 0, true));
+    }
+
+    public void addScratchedPaper(int col, int row, String shape, int order) {
+        furniture.add(new Furniture(col, row, shape, order, false));
+    }
+
     public ArrayList<String> getUnfoundKeyHints() {
         ArrayList<String> hints = new ArrayList<String>();
         for (Furniture item : furniture) {

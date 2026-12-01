@@ -1,6 +1,7 @@
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.Rectangle;
 import java.util.ArrayList;
 
@@ -9,6 +10,16 @@ public class Caretaker extends GameObject {
 
     public static final int STUN_DURATION_SECONDS = 15;
     private static final int CHASE_SPEED = 1;
+    private static final int SPRITE_HEIGHT = GameObject.CHARACTER_SIZE * 3 / 2;
+    private static final int WALK_FRAME_DELAY = 7;
+    private static final int RUN_FRAME_DELAY = 4;
+    private static final int SEARCH_FRAME_DELAY = 8;
+
+    private enum Animation {
+        IDLE, WALKING, RUNNING, SEARCHING
+    }
+
+    private static final String[] DIRECTIONS = { "up", "down", "left", "right" };
 
     private long stunnedUntilNanos;
     private Player target;
@@ -17,17 +28,32 @@ public class Caretaker extends GameObject {
     private boolean hasPositionTarget;
     private TileMap map;
     private ArrayList<Furniture> furniture;
+    private final Image idleImage;
+    private final Image[][] walkingFrames;
+    private final Image[][] runningFrames;
+    private final Image[] searchingFrames;
+    private Animation animation = Animation.IDLE;
+    private int facing = Player.DOWN;
+    private int animationFrame;
+    private int animationTimer;
 
     public Caretaker(int col, int row) {
         super(col * TileMap.TILE_SIZE + 10, row * TileMap.TILE_SIZE + 12, 28, 24);
         setCharacterSprite();                // same idea as the player
-        // ASSET LINK: assets/images/caretaker.png
-        setSprite(AssetLoader.load("images/caretaker.png"));
+        setSpriteBox(GameObject.CHARACTER_SIZE, SPRITE_HEIGHT,
+                -(GameObject.CHARACTER_SIZE - getWidth()) / 2,
+                getHeight() - SPRITE_HEIGHT * 15 / 16);
+        idleImage = AssetLoader.load("images/caretaker/idle.png");
+        walkingFrames = loadDirectionalFrames("images/caretaker/walking");
+        runningFrames = loadDirectionalFrames("images/caretaker/running");
+        searchingFrames = loadFrames("images/caretaker/searching", "search");
+        setSprite(idleImage);
     }
 
     // OOP - POLYMORPHISM:
     public void update() {
         if (isStunned() || (target == null && !hasPositionTarget) || map == null) {
+            updateAnimation(Animation.IDLE, facing);
             return;
         }
 
@@ -43,8 +69,26 @@ public class Caretaker extends GameObject {
         int dy = targetCenterY > centerY ? CHASE_SPEED
                 : targetCenterY < centerY ? -CHASE_SPEED : 0;
 
+        int previousX = getX();
+        int previousY = getY();
         tryMove(dx, 0);
         tryMove(0, dy);
+
+        int movedX = getX() - previousX;
+        int movedY = getY() - previousY;
+        int direction = facing;
+        if (movedX != 0) {
+            direction = movedX < 0 ? Player.LEFT : Player.RIGHT;
+        } else if (movedY != 0) {
+            direction = movedY < 0 ? Player.UP : Player.DOWN;
+        }
+
+        if (movedX == 0 && movedY == 0) {
+            updateAnimation(hasPositionTarget && isAtPositionTarget()
+                    ? Animation.SEARCHING : Animation.IDLE, direction);
+        } else {
+            updateAnimation(target == null ? Animation.WALKING : Animation.RUNNING, direction);
+        }
     }
 
     public void setChaseTarget(Player target, TileMap map, ArrayList<Furniture> furniture) {
@@ -124,8 +168,73 @@ public class Caretaker extends GameObject {
         setY(getY() + dy);
     }
 
+    private boolean isAtPositionTarget() {
+        int centerX = getX() + getWidth() / 2;
+        int centerY = getY() + getHeight() / 2;
+        return Math.abs(targetX - centerX) <= CHASE_SPEED
+                && Math.abs(targetY - centerY) <= CHASE_SPEED;
+    }
+
+    private void updateAnimation(Animation nextAnimation, int direction) {
+        boolean directional = nextAnimation == Animation.WALKING
+                || nextAnimation == Animation.RUNNING;
+        if (animation != nextAnimation || (directional && facing != direction)) {
+            animationFrame = 0;
+            animationTimer = 0;
+        }
+        animation = nextAnimation;
+        if (directional) {
+            facing = direction;
+        }
+
+        if (animation == Animation.IDLE) {
+            setSprite(idleImage);
+            return;
+        }
+
+        Image[] frames;
+        int frameDelay;
+        if (animation == Animation.WALKING) {
+            frames = walkingFrames[direction];
+            frameDelay = WALK_FRAME_DELAY;
+        } else if (animation == Animation.RUNNING) {
+            frames = runningFrames[direction];
+            frameDelay = RUN_FRAME_DELAY;
+        } else {
+            frames = searchingFrames;
+            frameDelay = SEARCH_FRAME_DELAY;
+        }
+
+        if (++animationTimer >= frameDelay) {
+            animationFrame = (animationFrame + 1) % frames.length;
+            animationTimer = 0;
+        }
+        setSprite(frames[animationFrame]);
+    }
+
+    private static Image[][] loadDirectionalFrames(String folder) {
+        Image[][] framesByDirection = new Image[DIRECTIONS.length][8];
+        for (int direction = 0; direction < DIRECTIONS.length; direction++) {
+            for (int frame = 0; frame < framesByDirection[direction].length; frame++) {
+                framesByDirection[direction][frame] = AssetLoader.load(folder + "/"
+                        + DIRECTIONS[direction] + "_0" + (frame + 1) + ".png");
+            }
+        }
+        return framesByDirection;
+    }
+
+    private static Image[] loadFrames(String folder, String prefix) {
+        Image[] frames = new Image[8];
+        for (int frame = 0; frame < frames.length; frame++) {
+            frames[frame] = AssetLoader.load(folder + "/" + prefix + "_0"
+                    + (frame + 1) + ".png");
+        }
+        return frames;
+    }
+
     public void stun() {
         stunnedUntilNanos = System.nanoTime() + STUN_DURATION_SECONDS * 1_000_000_000L;
+        updateAnimation(Animation.IDLE, facing);
     }
 
     public boolean isStunned() {

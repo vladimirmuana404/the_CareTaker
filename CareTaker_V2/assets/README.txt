@@ -22,7 +22,12 @@ images/player/<gender>/Right_1.png - Right_4.png walking right
 The female front-facing sprite is in images/player/female/player_down.png.
 The female down-walk uses this sprite; other directions currently use copies of
 the available shared frames until matching female directional art is added.
-images/caretaker.png                  16x16
+images/caretaker.png                  16x16         legacy static caretaker sprite
+images/caretaker/idle.png             64x96         animated caretaker idle pose
+images/caretaker/walking/<direction>_01.png - _08.png  directional walk cycles
+images/caretaker/running/<direction>_01.png - _08.png  directional chase cycles
+images/caretaker/searching/search_01.png - _08.png     searching animation
+Caretaker frames scale to 48x72 on screen; the collision hitbox remains 28x24.
 images/items/flashlight.png           16x16         starting-room flashlight pickup and inventory icon
 
 images/tiles/floor_wood.png           16x16         bedrooms, living room, hallway, dining room

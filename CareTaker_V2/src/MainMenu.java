@@ -20,6 +20,8 @@ public class MainMenu {
 
     private int screen = MAIN;
     private int selected = 0;      // which item the arrow is on
+    private int hovered = -1;
+    private boolean creditsBackHovered;
 
     // DATA STRUCTURE: arrays of text, one entry per menu item.
     private String[] mainItems = { "NEW GAME", "LOAD GAME", "SETTINGS", "CREDITS", "QUIT" };
@@ -60,10 +62,49 @@ public class MainMenu {
         screen = MAIN;
         selected = 0;
         notice = "";
+        clearHover();
     }
 
     public void showNotice(String text) {
         notice = text;
+    }
+
+    public boolean updateMousePosition(int x, int y, int w, int h) {
+        int previousHovered = hovered;
+        int previousSelected = selected;
+        boolean previousCreditsBackHovered = creditsBackHovered;
+        if (screen == CREDITS) {
+            hovered = -1;
+            creditsBackHovered = isCreditsBackAt(x, y);
+        } else {
+            creditsBackHovered = false;
+            hovered = findItemAt(x, y, getVisibleItems(), w, h);
+            if (hovered >= 0) {
+                selected = hovered;
+            }
+        }
+        return previousHovered != hovered || previousSelected != selected
+                || previousCreditsBackHovered != creditsBackHovered;
+    }
+
+    public boolean isMouseOverButton() {
+        return hovered >= 0 || creditsBackHovered;
+    }
+
+    public String handleMouseClick(int x, int y, int w, int h) {
+        if (screen == CREDITS) {
+            if (isCreditsBackAt(x, y)) {
+                goBackToMain(3);
+            }
+            return "";
+        }
+
+        int clickedItem = findItemAt(x, y, getVisibleItems(), w, h);
+        if (clickedItem < 0) {
+            return "";
+        }
+        selected = clickedItem;
+        return activateSelection();
     }
 
     // Reads the keys. Returns an action when the player confirms a menu item.
@@ -100,24 +141,7 @@ public class MainMenu {
 
     private String updateMain(KeyHandler keys) {
         moveSelection(keys, mainItems.length);
-        if (!keys.confirmPressed) {
-            return "";
-        }
-        if (selected == 0) {
-            screen = GENDER;
-            selected = 0;
-        } else if (selected == 1) {
-            return "load";
-        } else if (selected == 2) {
-            screen = SETTINGS;
-            selected = 0;
-        } else if (selected == 3) {
-            screen = CREDITS;
-            selected = 0;
-        } else {
-            return "quit";
-        }
-        return "";
+        return keys.confirmPressed ? activateSelection() : "";
     }
 
     private String updateGender(KeyHandler keys) {
@@ -125,12 +149,7 @@ public class MainMenu {
         if (keys.backPressed) {
             goBackToMain(0);
         } else if (keys.confirmPressed) {
-            if (selected == 0) {
-                return "new_game_male";
-            } else if (selected == 1) {
-                return "new_game_female";
-            }
-            goBackToMain(0);
+            return activateSelection();
         }
         return "";
     }
@@ -138,11 +157,7 @@ public class MainMenu {
     private void updateSettings(KeyHandler keys) {
         moveSelection(keys, 2);
         if (keys.confirmPressed) {
-            if (selected == 0) {
-                darknessOn = !darknessOn;     // toggle the setting
-            } else {
-                goBackToMain(2);
-            }
+            activateSelection();
         }
         if (keys.backPressed) {
             goBackToMain(2);
@@ -158,6 +173,82 @@ public class MainMenu {
     private void goBackToMain(int itemToSelect) {
         screen = MAIN;
         selected = itemToSelect;
+        clearHover();
+    }
+
+    private String activateSelection() {
+        if (screen == MAIN) {
+            if (selected == 0) {
+                screen = GENDER;
+                selected = 0;
+                clearHover();
+            } else if (selected == 1) {
+                return "load";
+            } else if (selected == 2) {
+                screen = SETTINGS;
+                selected = 0;
+                clearHover();
+            } else if (selected == 3) {
+                screen = CREDITS;
+                selected = 0;
+                clearHover();
+            } else {
+                return "quit";
+            }
+        } else if (screen == GENDER) {
+            if (selected == 0) {
+                return "new_game_male";
+            } else if (selected == 1) {
+                return "new_game_female";
+            }
+            goBackToMain(0);
+        } else if (screen == SETTINGS) {
+            if (selected == 0) {
+                darknessOn = !darknessOn;
+            } else {
+                goBackToMain(2);
+            }
+        } else {
+            goBackToMain(3);
+        }
+        return "";
+    }
+
+    private void clearHover() {
+        hovered = -1;
+        creditsBackHovered = false;
+    }
+
+    private String[] getVisibleItems() {
+        if (screen == MAIN) {
+            return mainItems;
+        }
+        if (screen == GENDER) {
+            return genderItems;
+        }
+        if (screen == SETTINGS) {
+            return getSettingsItems();
+        }
+        return new String[0];
+    }
+
+    private int findItemAt(int x, int y, String[] labels, int w, int h) {
+        int centerX = Math.round(w * (535f / 768));
+        centerX = Math.max(135, Math.min(w - 135, centerX));
+        int spacing = Math.min(58, Math.max(36, (h - 340) / Math.max(1, labels.length - 1)));
+        int left = centerX - 135;
+        for (int i = 0; i < labels.length; i++) {
+            int centerY = Math.round(h * (280f / 576)) + i * spacing;
+            if (x >= left && x < left + 270 && y >= centerY - 23 && y < centerY + 23) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private boolean isCreditsBackAt(int x, int y) {
+        int baseline = 320 + creditLines.length * 26 + 20;
+        return x >= 380 && x <= 580 && y >= baseline - 22 && y <= baseline + 4;
     }
 
     private String[] getSettingsItems() {
@@ -207,7 +298,8 @@ public class MainMenu {
 
         g.setFont(new Font("Monospaced", Font.PLAIN, 12));
         g.setColor(new Color(150, 150, 160));
-        drawCentered(g, "W/S or UP/DOWN: choose     ENTER: select     ESC: back", w / 2 + 130, h - 22);
+        drawCentered(g, "MOUSE: HOVER + CLICK   W/S: CHOOSE   ENTER: SELECT   ESC: BACK",
+                w / 2 + 130, h - 22);
         if (!notice.isEmpty()) {
             g.setColor(new Color(255, 170, 120));
             drawCentered(g, notice, w / 2 + 130, h - 44);
@@ -336,20 +428,31 @@ public class MainMenu {
         int centerX = Math.round(w * (535f / 768));
         centerX = Math.max(135, Math.min(w - 135, centerX));
         int spacing = Math.min(58, Math.max(36, (h - 340) / Math.max(1, labels.length - 1)));
+        double pulse = 0.5 + 0.5 * Math.sin(System.currentTimeMillis() / 120.0);
         for (int i = 0; i < labels.length; i++) {
+            boolean isHovered = i == hovered;
             int centerY = Math.round(h * (280f / 576)) + i * spacing;
+            if (isHovered) {
+                centerY += (int) Math.round(Math.sin(System.currentTimeMillis() / 140.0) * 2);
+            }
             int left = centerX - 135;
             if (i == selected) {
-                g.setColor(new Color(40, 8, 12, 210));
+                g.setColor(new Color(40, 8, 12, isHovered ? 230 : 210));
                 g.fillRect(left, centerY - 23, 270, 46);
+                if (isHovered) {
+                    g.setColor(new Color(255, 40, 50, 90 + (int) (pulse * 100)));
+                    g.drawRect(left - 3, centerY - 26, 276, 52);
+                }
                 g.setColor(new Color(230, 50, 60));
                 for (int t = 0; t < 3; t++) {                       // 3 pixel thick border
                     g.drawRect(left + t, centerY - 23 + t, 270 - 2 * t, 46 - 2 * t);
                 }
-                int[] xs = { left + 22, left + 22, left + 38 };     // the arrow
+                int arrowOffset = isHovered ? 2 + (int) (pulse * 3) : 0;
+                int[] xs = { left + 22 + arrowOffset, left + 22 + arrowOffset,
+                        left + 38 + arrowOffset };
                 int[] ys = { centerY - 9, centerY + 9, centerY };
                 g.fillPolygon(xs, ys, 3);
-                g.setColor(new Color(255, 96, 96));
+                g.setColor(isHovered ? new Color(255, 130, 130) : new Color(255, 96, 96));
             } else {
                 g.setColor(new Color(205, 205, 215));
             }
@@ -364,8 +467,15 @@ public class MainMenu {
             g.drawString(creditLines[i], 392, 320 + i * 26);
         }
         g.setFont(new Font("Monospaced", Font.BOLD, 18));
-        g.setColor(new Color(255, 96, 96));
-        g.drawString("> BACK (ENTER)", 392, 320 + creditLines.length * 26 + 20);
+        int baseline = 320 + creditLines.length * 26 + 20;
+        if (creditsBackHovered) {
+            double pulse = 0.5 + 0.5 * Math.sin(System.currentTimeMillis() / 120.0);
+            g.setColor(new Color(255, 96 + (int) (pulse * 100), 96 + (int) (pulse * 100)));
+            g.drawString("> BACK (ENTER)", 394 + (int) (pulse * 3), baseline);
+        } else {
+            g.setColor(new Color(255, 96, 96));
+            g.drawString("> BACK (ENTER)", 392, baseline);
+        }
     }
 
     // A red corner decoration. (x, y) is the corner point,

@@ -15,6 +15,9 @@ import java.util.HashMap;
 public class House {
 
     public static final String START_ROOM = "bedroom1";
+    public static final String PUZZLE_EXIT_DOOR_ID = "living_back_exit";
+    public static final String PUZZLE_EXIT_CODE = "4729";
+    public static final int PUZZLE_PAPER_COUNT = 4;
     private static final String[] ROOM_KEYS = {
             "bedroom1", "living", "bedroom2", "bathroom", "hallway",
             "kitchen", "storage", "electrical", "dining", "garage"
@@ -86,6 +89,7 @@ public class House {
             r.addKeyHiddenIn("wardrobe.png", 7, 1, 2, 1, "An old wardrobe.",
                     "bedroom1_living", "the wardrobe", true);
             r.addSolid("plant.png", 10, 7, 1, 1, "A dying plant.");
+            r.addShapeGuide(8, 7);
 
         } else if (key.equals("living")) {
             r = newRoom(key, "Living Room", 16, 11, "floor_wood.png", WOOD);
@@ -101,9 +105,8 @@ public class House {
             r.addKeyHiddenIn("sofa.png", 8, 7, 2, 1,
                     "Another sofa. The cushions are torn.", "living_hallway",
                     "the torn sofa", true);
-            r.addKeyHiddenIn("tv_stand.png", 9, 1, 2, 1,
-                    "A TV that only shows static.", "living_back_exit",
-                    "the TV stand", false);
+            r.addSolid("tv_stand.png", 9, 1, 2, 1,
+                    "A TV that only shows static.");
             r.addSolid("bookshelf.png", 12, 1, 2, 1, "Books about the house's history.");
             r.addSolid("plant.png", 5, 1, 1, 1, "A dried-out plant.");
             r.addSolid("plant.png", 14, 8, 1, 1, "A plant that is somehow still alive.");
@@ -119,6 +122,7 @@ public class House {
             r.addSolid("bed.png", 8, 1, 2, 3, "A bed with blue sheets.");
             r.addSolid("nightstand.png", 10, 1, 1, 1, "A nightstand with a lamp.");
             r.addSolid("plant.png", 10, 7, 1, 1, "A potted plant.");
+            r.addScratchedPaper(5, 6, "TRIANGLE", 1);
 
         } else if (key.equals("bathroom")) {
             r = newRoom(key, "Bathroom", 10, 8, "floor_bathroom.png", BATH);
@@ -128,6 +132,7 @@ public class House {
             r.addSolid("toilet.png", 3, 1, 1, 1, "A toilet.");
             r.addSolid("sink.png", 5, 1, 1, 1, "A sink with a cracked mirror.");
             r.addSolid("plant.png", 8, 6, 1, 1, "A small plant.");
+            r.addScratchedPaper(6, 6, "CIRCLE", 2);
 
         } else if (key.equals("hallway")) {
             r = newRoom(key, "Hallway", 16, 12, "floor_wood.png", WOOD);
@@ -165,6 +170,7 @@ public class House {
                     "kitchen_garage_exit", "the fridge", false);
             r.addSolid("table.png", 4, 4, 2, 2, "A heavy kitchen table.");
             r.addSolid("plant.png", 10, 7, 1, 1, "A wilted herb pot.");
+            r.addScratchedPaper(2, 7, "SQUARE", 3);
 
         } else if (key.equals("storage")) {
             r = newRoom(key, "Storage Room", 12, 9, "floor_stone.png", STONE);
@@ -202,6 +208,7 @@ public class House {
                     "dining_garage", "the china cabinet", false);
             r.addSolid("nightstand.png", 10, 1, 1, 1, "A side table with a lamp.");
             r.addSolid("plant.png", 1, 7, 1, 1, "A potted plant.");
+            r.addScratchedPaper(6, 7, "STAR", 4);
 
         } else {
             // garage

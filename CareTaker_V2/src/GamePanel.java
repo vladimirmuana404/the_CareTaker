@@ -1,5 +1,6 @@
 import java.awt.AlphaComposite;
 import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.FontMetrics;
@@ -11,6 +12,8 @@ import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
@@ -20,6 +23,7 @@ import java.util.HashSet;
 import java.util.Properties;
 import java.io.IOException;
 import javax.swing.JPanel;
+import javax.swing.JOptionPane;
 import javax.swing.Timer;
 
 // THE GAME LOOP lives here. About 60 times per second:
@@ -45,6 +49,7 @@ public class GamePanel extends JPanel implements ActionListener {
     private Caretaker caretaker;
     private String caretakerRoomKey;
     private boolean playerHidden;
+    private boolean puzzleDialogOpen;
     private Furniture hidingSpot;
     private int hideReturnX;
     private int hideReturnY;
@@ -103,6 +108,7 @@ public class GamePanel extends JPanel implements ActionListener {
         gameLost = false;
         menu.reset();
         state = MENU;
+        updateMenuCursor();
     }
 
     public void saveGame() {
@@ -112,7 +118,7 @@ public class GamePanel extends JPanel implements ActionListener {
 
         try {
             Properties data = new Properties();
-            data.setProperty("version", "1");
+            data.setProperty("version", "2");
             data.setProperty("gender", player.getGender());
             data.setProperty("room", currentKey);
             data.setProperty("player.x", Integer.toString(player.getX()));
@@ -168,6 +174,8 @@ public class GamePanel extends JPanel implements ActionListener {
                             Boolean.toString(item.isFlashlightCollected()));
                     data.setProperty(itemPrefix + "baseballBatCollected",
                             Boolean.toString(item.isBaseballBatCollected()));
+                    data.setProperty(itemPrefix + "puzzleDiscovered",
+                            Boolean.toString(item.isPuzzleDiscovered()));
                 }
                 for (Door door : savedRoom.getDoors()) {
                     if (!door.isLocked()) {
@@ -208,7 +216,9 @@ public class GamePanel extends JPanel implements ActionListener {
     }
 
     private void restoreGame(Properties data) {
-        if (!"1".equals(requiredProperty(data, "version"))) {
+        String saveVersion = requiredProperty(data, "version");
+        boolean legacySave = "1".equals(saveVersion);
+        if (!legacySave && !"2".equals(saveVersion)) {
             throw new IllegalArgumentException("Unsupported save version.");
         }
         String gender = requiredProperty(data, "gender");
@@ -249,17 +259,34 @@ public class GamePanel extends JPanel implements ActionListener {
             String prefix = "room." + key + ".";
             ArrayList<Furniture> furniture = savedRoom.getFurniture();
             int savedCount = parseInt(data, prefix + "furniture.count", 0, furniture.size());
-            if (savedCount != furniture.size()) {
+            int legacyFurnitureCount = furniture.size() - countPuzzleNotes(furniture);
+            if (savedCount != furniture.size()
+                    && !(legacySave && savedCount == legacyFurnitureCount)) {
                 throw new IllegalArgumentException("Saved room contents do not match this game version.");
             }
             for (int i = 0; i < furniture.size(); i++) {
+                if (i >= savedCount) {
+                    break;
+                }
                 String itemPrefix = prefix + "furniture." + i + ".";
                 String savedDoorKey = requiredProperty(data, itemPrefix + "key");
-                furniture.get(i).restoreSavedState(
+                boolean savedKeyRevealed = parseBoolean(data, itemPrefix + "keyRevealed");
+                Furniture item = furniture.get(i);
+                if (legacySave && House.PUZZLE_EXIT_DOOR_ID.equals(savedDoorKey)
+                        && !item.hasKey()) {
+                    savedDoorKey = "";
+                    savedKeyRevealed = false;
+                }
+                boolean puzzleDiscovered = legacySave
+                        ? data.containsKey(itemPrefix + "puzzleDiscovered")
+                                && parseBoolean(data, itemPrefix + "puzzleDiscovered")
+                        : parseBoolean(data, itemPrefix + "puzzleDiscovered");
+                item.restoreSavedState(
                         savedDoorKey.isEmpty() ? null : savedDoorKey,
-                        parseBoolean(data, itemPrefix + "keyRevealed"),
+                        savedKeyRevealed,
                         parseBoolean(data, itemPrefix + "flashlightCollected"),
-                        parseBoolean(data, itemPrefix + "baseballBatCollected"));
+                        parseBoolean(data, itemPrefix + "baseballBatCollected"),
+                        puzzleDiscovered);
             }
         }
 
@@ -272,6 +299,9 @@ public class GamePanel extends JPanel implements ActionListener {
         ArrayList<String> inventory = new ArrayList<String>();
         for (int i = 0; i < inventoryCount; i++) {
             String savedItem = requiredProperty(data, "player.inventory." + i);
+            if (legacySave && ("key:" + House.PUZZLE_EXIT_DOOR_ID).equals(savedItem)) {
+                continue;
+            }
             if (savedItem.startsWith("key:") && !knownDoorIds.contains(savedItem.substring(4))) {
                 throw new IllegalArgumentException("Saved inventory contains an unknown key.");
             }
@@ -402,6 +432,33 @@ public class GamePanel extends JPanel implements ActionListener {
         setBackground(Color.BLACK);
         setFocusable(true);
         addKeyListener(keys);
+        MouseAdapter mouseHandler = new MouseAdapter() {
+            public void mouseMoved(MouseEvent e) {
+                updateMenuMouse(e);
+            }
+
+            public void mouseDragged(MouseEvent e) {
+                updateMenuMouse(e);
+            }
+
+            public void mouseEntered(MouseEvent e) {
+                updateMenuMouse(e);
+            }
+
+            public void mouseExited(MouseEvent e) {
+                if (state == MENU
+                        && menu.updateMousePosition(-1, -1, viewportWidth, viewportHeight)) {
+                    repaint();
+                }
+                updateMenuCursor();
+            }
+
+            public void mouseClicked(MouseEvent e) {
+                handleMenuMouseClick(e);
+            }
+        };
+        addMouseListener(mouseHandler);
+        addMouseMotionListener(mouseHandler);
 
         loadRoom(House.START_ROOM, null);
 
@@ -460,19 +517,68 @@ public class GamePanel extends JPanel implements ActionListener {
         repaint();
     }
 
+    private double getViewScale() {
+        if (getWidth() <= 0 || getHeight() <= 0) {
+            return 0;
+        }
+        return Math.min((double) getWidth() / BASE_VIEW_WIDTH,
+                (double) getHeight() / BASE_VIEW_HEIGHT);
+    }
+
+    private void updateMenuMouse(MouseEvent e) {
+        if (state != MENU) {
+            updateMenuCursor();
+            return;
+        }
+        double scale = getViewScale();
+        if (scale <= 0) {
+            return;
+        }
+        int menuWidth = (int) Math.ceil(getWidth() / scale);
+        int menuHeight = (int) Math.ceil(getHeight() / scale);
+        boolean changed = menu.updateMousePosition((int) (e.getX() / scale),
+                (int) (e.getY() / scale), menuWidth, menuHeight);
+        updateMenuCursor();
+        if (changed) {
+            repaint();
+        }
+    }
+
+    private void handleMenuMouseClick(MouseEvent e) {
+        if (state != MENU || e.getButton() != MouseEvent.BUTTON1) {
+            return;
+        }
+        requestFocusInWindow();
+        double scale = getViewScale();
+        if (scale <= 0) {
+            return;
+        }
+        int menuWidth = (int) Math.ceil(getWidth() / scale);
+        int menuHeight = (int) Math.ceil(getHeight() / scale);
+        String action = menu.handleMouseClick((int) (e.getX() / scale),
+                (int) (e.getY() / scale), menuWidth, menuHeight);
+        handleMenuAction(action);
+        updateMenuCursor();
+        repaint();
+    }
+
+    private void updateMenuCursor() {
+        Cursor desired = state == MENU && menu.isMouseOverButton()
+                ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+                : Cursor.getDefaultCursor();
+        if (!desired.equals(getCursor())) {
+            setCursor(desired);
+        }
+    }
+
     private void update() {
 
         if (state == MENU) {
-            String action = menu.update(keys);
-            if (action.equals("new_game_male")) {
-                startGame("male");
-            } else if (action.equals("new_game_female")) {
-                startGame("female");
-            } else if (action.equals("load")) {
-                loadGame();
-            } else if (action.equals("quit")) {
-                System.exit(0);
-            }
+            handleMenuAction(menu.update(keys));
+            return;
+        }
+
+        if (puzzleDialogOpen) {
             return;
         }
 
@@ -517,6 +623,9 @@ public class GamePanel extends JPanel implements ActionListener {
             keys.interactPressed = false;
         }
 
+        if (keys.interactPressed && interactWithPuzzleNote()) {
+            keys.interactPressed = false;
+        }
         if (keys.interactPressed && useSelectedItemAtLockedDoor()) {
             keys.interactPressed = false;
         }
@@ -567,6 +676,19 @@ public class GamePanel extends JPanel implements ActionListener {
             lastAutoSaveNanos = System.nanoTime();
             saveGame();
         }
+    }
+
+    private void handleMenuAction(String action) {
+        if (action.equals("new_game_male")) {
+            startGame("male");
+        } else if (action.equals("new_game_female")) {
+            startGame("female");
+        } else if (action.equals("load")) {
+            loadGame();
+        } else if (action.equals("quit")) {
+            System.exit(0);
+        }
+        updateMenuCursor();
     }
 
     private void startHiding() {
@@ -716,6 +838,112 @@ public class GamePanel extends JPanel implements ActionListener {
         }
     }
 
+    private int countPuzzleNotes(ArrayList<Furniture> furniture) {
+        int count = 0;
+        for (Furniture item : furniture) {
+            if (item.isPuzzleNote()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private Furniture findNearestPuzzleNote() {
+        Rectangle reach = new Rectangle(player.getX() - 18, player.getY() - 18,
+                player.getWidth() + 36, player.getHeight() + 36);
+        Furniture nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (Furniture item : room.getFurniture()) {
+            if (!item.isPuzzleNote() || !reach.intersects(item.getBounds())) {
+                continue;
+            }
+            double dx = item.getX() + item.getWidth() / 2.0
+                    - (player.getX() + player.getWidth() / 2.0);
+            double dy = item.getY() + item.getHeight() / 2.0
+                    - (player.getY() + player.getHeight() / 2.0);
+            double distance = dx * dx + dy * dy;
+            if (distance < nearestDistance) {
+                nearest = item;
+                nearestDistance = distance;
+            }
+        }
+        return nearest;
+    }
+
+    private boolean interactWithPuzzleNote() {
+        Furniture note = findNearestPuzzleNote();
+        if (note == null) {
+            return false;
+        }
+        note.discoverPuzzleNote();
+        puzzleDialogOpen = true;
+        try {
+            JOptionPane.showMessageDialog(this, note.getPuzzleNoteText(),
+                    note.isShapeGuide() ? "Shape = Number Guide" : "Scratched Paper",
+                    JOptionPane.INFORMATION_MESSAGE);
+        } finally {
+            puzzleDialogOpen = false;
+        }
+        player.showMessage(note.isShapeGuide() ? "Shape guide read." : "Paper clue read.");
+        return true;
+    }
+
+    private int getDiscoveredPuzzlePaperCount() {
+        int count = 0;
+        for (String roomKey : House.getRoomKeys()) {
+            for (Furniture item : house.getRoom(roomKey).getFurniture()) {
+                if (item.isScratchedPaper() && item.isPuzzleDiscovered()) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    private boolean hasDiscoveredShapeGuide() {
+        for (Furniture item : house.getRoom(House.START_ROOM).getFurniture()) {
+            if (item.isShapeGuide() && item.isPuzzleDiscovered()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void enterFirstExitCode() {
+        if (!hasDiscoveredShapeGuide()) {
+            player.showMessage("Find the shape guide in the Master Bedroom.");
+            return;
+        }
+        int foundPapers = getDiscoveredPuzzlePaperCount();
+        if (foundPapers < House.PUZZLE_PAPER_COUNT) {
+            player.showMessage("Find all scratched papers first (" + foundPapers + "/"
+                    + House.PUZZLE_PAPER_COUNT + ").");
+            return;
+        }
+
+        puzzleDialogOpen = true;
+        String code;
+        try {
+            code = JOptionPane.showInputDialog(this,
+                    "Enter the 4-digit number from the numbered papers.",
+                    "Back Exit Padlock", JOptionPane.QUESTION_MESSAGE);
+        } finally {
+            puzzleDialogOpen = false;
+        }
+        if (code == null) {
+            return;
+        }
+        code = code.trim();
+        if (!code.matches("[0-9]{4}")) {
+            player.showMessage("Enter a 4-digit number.");
+        } else if (House.PUZZLE_EXIT_CODE.equals(code)) {
+            house.unlockDoor(House.PUZZLE_EXIT_DOOR_ID);
+            player.showMessage("The padlock clicks open.");
+        } else {
+            player.showMessage("That number does not fit the padlock.");
+        }
+    }
+
     private boolean useSelectedItemAtLockedDoor() {
         for (Door d : room.getDoors()) {
             if (!d.isLocked()) {
@@ -725,6 +953,11 @@ public class GamePanel extends JPanel implements ActionListener {
                     d.getWidth() + 24, d.getHeight() + 24);
             if (!player.getBounds().intersects(nearDoor)) {
                 continue;
+            }
+
+            if (House.PUZZLE_EXIT_DOOR_ID.equals(d.getDoorId())) {
+                enterFirstExitCode();
+                return true;
             }
 
             Player.InventoryItem selected = player.getSelectedInventoryItem();
@@ -791,7 +1024,9 @@ public class GamePanel extends JPanel implements ActionListener {
             if (player.getBounds().intersects(d.getBounds())) {
                 if (d.isLocked()) {
                     if (player.getMessage().equals("")) {
-                        player.showMessage("Select its key, then press E to unlock this door.");
+                        player.showMessage(House.PUZZLE_EXIT_DOOR_ID.equals(d.getDoorId())
+                                ? "Press E to enter the Back Exit code."
+                                : "Select its key, then press E to unlock this door.");
                     }
                 } else if (d.isExit()) {
                     gameFinished = true;
@@ -882,7 +1117,8 @@ public class GamePanel extends JPanel implements ActionListener {
             return; // hide it while a message is on screen
         }
         if (player.findNearestFurniture() == null && player.findNearestKey() == null
-                && !isNearLockedDoor() && !isNearCaretaker()) {
+                && findNearestPuzzleNote() == null && !isNearLockedDoor()
+                && !isNearCaretaker()) {
             return; // nothing close enough
         }
 
