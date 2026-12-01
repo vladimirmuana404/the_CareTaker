@@ -41,8 +41,14 @@ public class GamePanel extends JPanel implements ActionListener {
     private House house = new House();
     private Room room; // the room the player is in right now
     private String currentKey; // key of that room, e.g. "bedroom1"
-    private HashMap<String, Caretaker> caretakers = new HashMap<String, Caretaker>();
+    private HashSet<String> visitedRooms = new HashSet<String>();
     private Caretaker caretaker;
+    private String caretakerRoomKey;
+    private boolean playerHidden;
+    private Furniture hidingSpot;
+    private int hideReturnX;
+    private int hideReturnY;
+    private int hideReturnFacing;
 
     // DATA STRUCTURE: ArrayList of GameObject. It holds the furniture, doors,
     // Caretaker and player of the CURRENT room, so ONE loop can update and draw
@@ -55,6 +61,7 @@ public class GamePanel extends JPanel implements ActionListener {
     private int bannerTimer = 0; // frames left for the room name banner
     private boolean darknessOn = true; // press L to turn it off while testing art
     private boolean gameFinished = false;
+    private boolean gameLost = false;
     private String escapedName = ""; // which exit the player used
     private long lastAutoSaveNanos;
     private BufferedImage darknessOverlay;
@@ -63,13 +70,21 @@ public class GamePanel extends JPanel implements ActionListener {
 
     private void startGame(String gender) {
         house = new House();
-        caretakers.clear();
+        visitedRooms.clear();
+        visitedRooms.add("living");
+        Room caretakerHome = house.getRoom("living");
+        caretaker = new Caretaker(caretakerHome.getCaretakerCol(), caretakerHome.getCaretakerRow());
+        caretakerRoomKey = caretakerHome.getKey();
+        playerHidden = false;
+        hidingSpot = null;
         player.setGender(gender);
         player.resetInventory();
         player.resetStamina();
         keys.inventorySlotPressed = -1;
+        keys.hidePressed = false;
         loadRoom(House.START_ROOM, null);
         gameFinished = false;
+        gameLost = false;
         escapedName = "";
         darknessOn = menu.isDarknessOn();
         keys.interactPressed = false;
@@ -81,9 +96,11 @@ public class GamePanel extends JPanel implements ActionListener {
     private void goToMenu() {
         saveGame();
         keys.interactPressed = false;
+        keys.hidePressed = false;
         keys.inventorySlotPressed = -1;
         keys.backPressed = false;
         gameFinished = false;
+        gameLost = false;
         menu.reset();
         state = MENU;
     }
@@ -111,7 +128,27 @@ public class GamePanel extends JPanel implements ActionListener {
             }
             data.setProperty("darknessOn", Boolean.toString(darknessOn));
             data.setProperty("gameFinished", Boolean.toString(gameFinished));
+            data.setProperty("gameLost", Boolean.toString(gameLost));
+            data.setProperty("player.hidden", Boolean.toString(playerHidden));
+            if (playerHidden && hidingSpot != null) {
+                int hidingSpotIndex = room.getFurniture().indexOf(hidingSpot);
+                if (hidingSpotIndex < 0) {
+                    throw new IllegalStateException("The active hiding spot is not in this room.");
+                }
+                data.setProperty("player.hiddenSpotIndex", Integer.toString(hidingSpotIndex));
+                data.setProperty("player.hideReturnX", Integer.toString(hideReturnX));
+                data.setProperty("player.hideReturnY", Integer.toString(hideReturnY));
+                data.setProperty("player.hideReturnFacing", Integer.toString(hideReturnFacing));
+            }
             data.setProperty("escapedName", escapedName);
+            data.setProperty("rooms.visited.count", Integer.toString(visitedRooms.size()));
+            int visitedIndex = 0;
+            for (String visitedRoom : visitedRooms) {
+                data.setProperty("rooms.visited." + visitedIndex++, visitedRoom);
+            }
+            data.setProperty("caretaker.room", caretakerRoomKey);
+            data.setProperty("caretaker.x", Integer.toString(caretaker.getX()));
+            data.setProperty("caretaker.y", Integer.toString(caretaker.getY()));
 
             HashSet<String> unlockedDoors = new HashSet<String>();
             String[] roomKeys = House.getRoomKeys();
@@ -184,9 +221,13 @@ public class GamePanel extends JPanel implements ActionListener {
         }
 
         house = new House();
-        caretakers.clear();
+        visitedRooms.clear();
         HashSet<String> knownDoorIds = new HashSet<String>();
         String[] roomKeys = House.getRoomKeys();
+        HashSet<String> knownRooms = new HashSet<String>();
+        for (String key : roomKeys) {
+            knownRooms.add(key);
+        }
         for (String key : roomKeys) {
             Room savedRoom = house.getRoom(key);
             for (Door door : savedRoom.getDoors()) {
@@ -240,7 +281,20 @@ public class GamePanel extends JPanel implements ActionListener {
         boolean flashlightOn = parseBoolean(data, "player.flashlightOn");
         boolean restoredDarkness = parseBoolean(data, "darknessOn");
         boolean restoredFinished = parseBoolean(data, "gameFinished");
+        boolean restoredLost = data.containsKey("gameLost")
+                ? parseBoolean(data, "gameLost") : false;
         String restoredEscapeName = requiredProperty(data, "escapedName");
+        boolean restoredHidden = data.containsKey("player.hidden")
+                && parseBoolean(data, "player.hidden");
+        String restoredCaretakerRoom = data.containsKey("caretaker.room")
+                ? requiredProperty(data, "caretaker.room") : "living";
+        if (!knownRooms.contains(restoredCaretakerRoom)) {
+            throw new IllegalArgumentException("Saved caretaker room is unknown.");
+        }
+        int restoredCaretakerX = data.containsKey("caretaker.x")
+                ? parseInt(data, "caretaker.x", 0, BASE_VIEW_WIDTH) : 0;
+        int restoredCaretakerY = data.containsKey("caretaker.y")
+                ? parseInt(data, "caretaker.y", 0, BASE_VIEW_HEIGHT) : 0;
 
         if (x + player.getWidth() > roomToLoad.getMap().getCols() * TileMap.TILE_SIZE
                 || y + player.getHeight() > roomToLoad.getMap().getRows() * TileMap.TILE_SIZE) {
@@ -250,13 +304,53 @@ public class GamePanel extends JPanel implements ActionListener {
             throw new IllegalArgumentException("Saved ending state is incomplete.");
         }
 
+        if (data.containsKey("rooms.visited.count")) {
+            int visitedCount = parseInt(data, "rooms.visited.count", 0, roomKeys.length);
+            for (int i = 0; i < visitedCount; i++) {
+                String visitedRoom = requiredProperty(data, "rooms.visited." + i);
+                if (!knownRooms.contains(visitedRoom)) {
+                    throw new IllegalArgumentException("Saved visited room is unknown.");
+                }
+                visitedRooms.add(visitedRoom);
+            }
+        }
+        visitedRooms.add("living");
+        visitedRooms.add(roomKey);
+        Room caretakerRoom = house.getRoom(restoredCaretakerRoom);
+        caretaker = new Caretaker(caretakerRoom.getCaretakerCol(), caretakerRoom.getCaretakerRow());
+        caretakerRoomKey = restoredCaretakerRoom;
+        if (data.containsKey("caretaker.x") && data.containsKey("caretaker.y")) {
+            if (restoredCaretakerX + caretaker.getWidth()
+                    > caretakerRoom.getMap().getCols() * TileMap.TILE_SIZE
+                    || restoredCaretakerY + caretaker.getHeight()
+                    > caretakerRoom.getMap().getRows() * TileMap.TILE_SIZE) {
+                throw new IllegalArgumentException("Saved caretaker position is outside the room.");
+            }
+            caretaker.setX(restoredCaretakerX);
+            caretaker.setY(restoredCaretakerY);
+        }
         player.setGender(gender);
         loadRoom(roomKey, null);
         player.restoreSavedState(inventory, selectedSlot, stamina, facing, x, y, flashlightOn);
+        playerHidden = restoredHidden;
+        hidingSpot = null;
+        if (restoredHidden) {
+            int hidingIndex = parseInt(data, "player.hiddenSpotIndex", 0,
+                    room.getFurniture().size() - 1);
+            hidingSpot = room.getFurniture().get(hidingIndex);
+            if (!hidingSpot.isHideable()) {
+                throw new IllegalArgumentException("Saved hiding spot is invalid.");
+            }
+            hideReturnX = parseInt(data, "player.hideReturnX", 0, BASE_VIEW_WIDTH);
+            hideReturnY = parseInt(data, "player.hideReturnY", 0, BASE_VIEW_HEIGHT);
+            hideReturnFacing = parseInt(data, "player.hideReturnFacing", Player.UP, Player.RIGHT);
+        }
         darknessOn = restoredDarkness;
         gameFinished = restoredFinished;
+        gameLost = restoredLost;
         escapedName = restoredEscapeName;
         keys.interactPressed = false;
+        keys.hidePressed = false;
         keys.inventorySlotPressed = -1;
         state = PLAYING;
         lastAutoSaveNanos = System.nanoTime();
@@ -320,6 +414,7 @@ public class GamePanel extends JPanel implements ActionListener {
     public void loadRoom(String key, String fromKey) {
         currentKey = key;
         room = house.getRoom(key);
+        visitedRooms.add(key);
 
         int col = room.getStartCol();
         int row = room.getStartRow();
@@ -330,8 +425,8 @@ public class GamePanel extends JPanel implements ActionListener {
         if (fromKey != null) {
             for (Door d : room.getDoors()) {
                 if (!d.isExit() && d.getTargetRoom().equals(fromKey)) {
-                    col = d.getInsideCol();
-                    row = d.getInsideRow();
+                    col = d.getSpawnCol();
+                    row = d.getSpawnRow();
                     facing = d.getInsideFacing();
                 }
             }
@@ -350,13 +445,8 @@ public class GamePanel extends JPanel implements ActionListener {
         gameObjects.clear();
         gameObjects.addAll(room.getFurniture()); // rugs come first, so they draw underneath
         gameObjects.addAll(room.getDoors());
-        caretaker = null;
-        if (room.hasCaretaker()) {
-            caretaker = caretakers.get(key);
-            if (caretaker == null) {
-                caretaker = new Caretaker(room.getCaretakerCol(), room.getCaretakerRow());
-                caretakers.put(key, caretaker);
-            }
+        if (caretaker != null && caretakerRoomKey.equals(key)) {
+            caretaker.setChaseTarget(player, room.getMap(), room.getFurniture());
             gameObjects.add(caretaker);
         }
         gameObjects.add(player); // last = drawn on top
@@ -413,6 +503,20 @@ public class GamePanel extends JPanel implements ActionListener {
             keys.inventorySlotPressed = -1;
         }
 
+        if (playerHidden) {
+            if (keys.up || keys.down || keys.left || keys.right || keys.hidePressed
+                    || keys.interactPressed) {
+                stopHiding();
+                keys.interactPressed = false;
+            }
+        } else if (keys.hidePressed) {
+            startHiding();
+        }
+        keys.hidePressed = false;
+        if (playerHidden && keys.interactPressed) {
+            keys.interactPressed = false;
+        }
+
         if (keys.interactPressed && useSelectedItemAtLockedDoor()) {
             keys.interactPressed = false;
         }
@@ -421,7 +525,23 @@ public class GamePanel extends JPanel implements ActionListener {
         }
 
         for (GameObject obj : gameObjects) {
-            obj.update(); // each object runs ITS OWN update() (polymorphism)
+            if (obj != player && obj != caretaker) {
+                obj.update();
+            }
+        }
+        if (!playerHidden) {
+            player.update();
+        }
+        updateCaretaker();
+        if (!playerHidden && caretakerRoomKey.equals(currentKey)
+                && caretaker.getBounds().intersects(player.getBounds())
+                && !caretaker.isStunned()) {
+            gameFinished = true;
+            gameLost = true;
+            escapedName = "";
+            saveGame();
+            keys.interactPressed = false;
+            return;
         }
         String unlockedDoorId = player.consumeFoundDoorKey();
         if (unlockedDoorId != null) {
@@ -447,6 +567,146 @@ public class GamePanel extends JPanel implements ActionListener {
             lastAutoSaveNanos = System.nanoTime();
             saveGame();
         }
+    }
+
+    private void startHiding() {
+        Rectangle reach = new Rectangle(player.getX() - 28, player.getY() - 28,
+                player.getWidth() + 56, player.getHeight() + 56);
+        Furniture nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (Furniture item : room.getFurniture()) {
+            if (!item.isHideable() || !reach.intersects(item.getBounds())) {
+                continue;
+            }
+            double dx = item.getX() + item.getWidth() / 2.0
+                    - (player.getX() + player.getWidth() / 2.0);
+            double dy = item.getY() + item.getHeight() / 2.0
+                    - (player.getY() + player.getHeight() / 2.0);
+            double distance = dx * dx + dy * dy;
+            if (distance < nearestDistance) {
+                nearest = item;
+                nearestDistance = distance;
+            }
+        }
+        if (nearest == null) {
+            player.showMessage("Move closer to a hiding spot.");
+            return;
+        }
+
+        hidingSpot = nearest;
+        hideReturnX = player.getX();
+        hideReturnY = player.getY();
+        hideReturnFacing = player.getFacing();
+        player.setX(nearest.getX() + (nearest.getWidth() - player.getWidth()) / 2);
+        player.setY(nearest.getY() + 13);
+        player.setFacingDirection(Player.DOWN);
+        playerHidden = true;
+    }
+
+    private void stopHiding() {
+        playerHidden = false;
+        hidingSpot = null;
+        player.setX(hideReturnX);
+        player.setY(hideReturnY);
+        player.setFacingDirection(hideReturnFacing);
+    }
+
+    private void updateCaretaker() {
+        if (caretaker == null) {
+            return;
+        }
+
+        String destination = playerHidden ? "living" : currentKey;
+        if (caretakerRoomKey.equals(destination)) {
+            Room caretakerRoom = house.getRoom(caretakerRoomKey);
+            if (playerHidden) {
+                caretaker.setChaseTarget(caretakerRoom.getCaretakerCol() * TileMap.TILE_SIZE
+                                + TileMap.TILE_SIZE / 2,
+                        caretakerRoom.getCaretakerRow() * TileMap.TILE_SIZE
+                                + TileMap.TILE_SIZE / 2,
+                        caretakerRoom.getMap(), caretakerRoom.getFurniture());
+            } else {
+                caretaker.setChaseTarget(player, caretakerRoom.getMap(),
+                        caretakerRoom.getFurniture());
+            }
+            caretaker.update();
+            return;
+        }
+
+        String nextRoomKey = getNextRoomOnRoute(caretakerRoomKey, destination);
+        if (nextRoomKey == null) {
+            return;
+        }
+        Room caretakerRoom = house.getRoom(caretakerRoomKey);
+        Door exitDoor = findDoorTo(caretakerRoom, nextRoomKey);
+        if (exitDoor == null) {
+            throw new IllegalStateException("Room route has no matching door.");
+        }
+        int targetX = exitDoor.getSpawnCol() * TileMap.TILE_SIZE + TileMap.TILE_SIZE / 2;
+        int targetY = exitDoor.getSpawnRow() * TileMap.TILE_SIZE + TileMap.TILE_SIZE / 2;
+        caretaker.setChaseTarget(targetX, targetY,
+                caretakerRoom.getMap(), caretakerRoom.getFurniture());
+        caretaker.update();
+
+        Rectangle doorApproach = new Rectangle(targetX - 10, targetY - 10, 20, 20);
+        if (caretaker.getBounds().intersects(doorApproach)) {
+            Room nextRoom = house.getRoom(nextRoomKey);
+            Door entryDoor = findDoorTo(nextRoom, caretakerRoomKey);
+            if (entryDoor == null) {
+                throw new IllegalStateException("Room route has no matching entry door.");
+            }
+            boolean wasInPlayerRoom = caretakerRoomKey.equals(currentKey);
+            caretakerRoomKey = nextRoomKey;
+            if (wasInPlayerRoom && !caretakerRoomKey.equals(currentKey)) {
+                gameObjects.remove(caretaker);
+            }
+            caretaker.enterRoom(entryDoor.getSpawnCol(), entryDoor.getSpawnRow(),
+                    nextRoom.getMap(), nextRoom.getFurniture(),
+                    nextRoomKey.equals(currentKey) && !playerHidden ? player : null);
+            if (nextRoomKey.equals(currentKey) && !gameObjects.contains(caretaker)) {
+                gameObjects.add(caretaker);
+            }
+        }
+    }
+
+    private String getNextRoomOnRoute(String start, String destination) {
+        ArrayList<String> queue = new ArrayList<String>();
+        HashMap<String, String> previous = new HashMap<String, String>();
+        queue.add(start);
+        previous.put(start, start);
+        for (int i = 0; i < queue.size(); i++) {
+            String roomKey = queue.get(i);
+            if (roomKey.equals(destination)) {
+                break;
+            }
+            Room currentRoom = house.getRoom(roomKey);
+            for (Door door : currentRoom.getDoors()) {
+                String neighbor = door.getTargetRoom();
+                if (door.isExit() || door.isLocked() || !visitedRooms.contains(neighbor)
+                        || previous.containsKey(neighbor)) {
+                    continue;
+                }
+                previous.put(neighbor, roomKey);
+                queue.add(neighbor);
+            }
+        }
+        if (!previous.containsKey(destination)) {
+            return null;
+        }
+        String next = destination;
+        while (!previous.get(next).equals(start)) {
+            next = previous.get(next);
+        }
+        return next;
+    }
+
+    private Door findDoorTo(Room source, String targetRoom) {
+        for (Door door : source.getDoors()) {
+            if (!door.isExit() && targetRoom.equals(door.getTargetRoom())) {
+                return door;
+            }
+        }
+        return null;
     }
 
     private void showNextKeyHint() {
@@ -575,8 +835,23 @@ public class GamePanel extends JPanel implements ActionListener {
         int offsetY = (viewportHeight - room.getMap().getRows() * TileMap.TILE_SIZE) / 2;
         g2.translate(offsetX, offsetY);
         room.getMap().draw(g2); // 1. floor and walls
-        for (GameObject obj : gameObjects) {
-            obj.draw(g2); // 2. rugs, furniture, doors, Caretaker, player
+        if (playerHidden && hidingSpot != null) {
+            for (GameObject obj : gameObjects) {
+                if (obj != player && obj != hidingSpot) {
+                    obj.draw(g2);
+                }
+            }
+            int spriteTop = player.getY() + player.getHeight()
+                    - GameObject.CHARACTER_SIZE * 15 / 16;
+            Graphics2D peekGraphics = (Graphics2D) g2.create();
+            peekGraphics.clip(new Rectangle(player.getX(), spriteTop, player.getWidth(), 30));
+            player.draw(peekGraphics);
+            peekGraphics.dispose();
+            hidingSpot.draw(g2);
+        } else {
+            for (GameObject obj : gameObjects) {
+                obj.draw(g2);
+            }
         }
         drawInteractPrompt(g2); // 3. "E" icon if the player is near furniture
         g2.translate(-offsetX, -offsetY);
@@ -603,7 +878,7 @@ public class GamePanel extends JPanel implements ActionListener {
     // A small "E" key icon that floats above the player's head
     // whenever there is furniture close enough to interact with.
     private void drawInteractPrompt(Graphics2D g) {
-        if (!player.getMessage().equals("")) {
+        if (playerHidden || !player.getMessage().equals("")) {
             return; // hide it while a message is on screen
         }
         if (player.findNearestFurniture() == null && player.findNearestKey() == null
@@ -613,7 +888,8 @@ public class GamePanel extends JPanel implements ActionListener {
 
         int size = 22;
         int bob = (int) (Math.sin(System.currentTimeMillis() / 180.0) * 3); // floats up and down
-        int headTop = player.getY() + player.getHeight() - GameObject.CHARACTER_SIZE * 15 / 16;
+        int headTop = player.getY() + player.getHeight()
+                - GameObject.CHARACTER_SIZE * 15 / 16;
         int x = player.getX() + player.getWidth() / 2 - size / 2;
         int y = headTop - size - 2 + bob;
 
@@ -814,9 +1090,15 @@ public class GamePanel extends JPanel implements ActionListener {
         g.fillRect(0, 0, viewportWidth, viewportHeight);
         g.setColor(Color.WHITE);
         g.setFont(new Font("Monospaced", Font.BOLD, 30));
-        drawCentered(g, "You escaped through the " + escapedName + "!", viewportHeight / 2 - 10);
-        g.setFont(new Font("Monospaced", Font.PLAIN, 16));
-        drawCentered(g, "You found your way out.", viewportHeight / 2 + 24);
+        if (gameLost) {
+            drawCentered(g, "GAME OVER", viewportHeight / 2 - 10);
+            g.setFont(new Font("Monospaced", Font.PLAIN, 16));
+            drawCentered(g, "The caretaker caught you.", viewportHeight / 2 + 24);
+        } else {
+            drawCentered(g, "You escaped through the " + escapedName + "!", viewportHeight / 2 - 10);
+            g.setFont(new Font("Monospaced", Font.PLAIN, 16));
+            drawCentered(g, "You found your way out.", viewportHeight / 2 + 24);
+        }
         drawCentered(g, "Press E to play again.", viewportHeight / 2 + 54);
     }
 

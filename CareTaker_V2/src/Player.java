@@ -467,6 +467,12 @@ public class Player extends GameObject {
     public double getStamina() { return stamina; }
     public int getHealth() { return health; }
     public int getFacing() { return facing; }
+    public void setFacingDirection(int direction) {
+        if (direction < UP || direction > RIGHT) {
+            throw new IllegalArgumentException("Unknown player facing direction: " + direction);
+        }
+        setFacing(direction);
+    }
 
     public ArrayList<String> getInventorySaveData() {
         ArrayList<String> items = new ArrayList<String>();

@@ -67,6 +67,9 @@ public class Door extends GameObject {
         return row;
     }
 
+    public int getSpawnCol() { return getInsideCol(); }
+    public int getSpawnRow() { return getInsideRow(); }
+
     // Which way the player looks when stepping in through this door.
     public int getInsideFacing() {
         if (direction == NORTH) return Player.DOWN;

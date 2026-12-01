@@ -21,6 +21,7 @@ CONTROLS
   W/S or UP/DOWN = menu selection   ENTER = select   ESC = back
   WASD / Arrows = move   SHIFT = run (uses stamina; recovers when not running)
   1-4 = select an inventory slot   E = interact / use the selected key
+  H = hide near a hiding spot; move, press H again, or press E to come out
   F = toggle the flashlight when you have picked it up
   The four inventory slots are shared by keys and the flashlight. Hidden keys
   appear beside furniture; touch one and press E to pick it up. Use the matching
