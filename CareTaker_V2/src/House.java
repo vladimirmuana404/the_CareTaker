@@ -80,7 +80,7 @@ public class House {
 
         if (key.equals("bedroom1")) {
             r = newRoom(key, "Master Bedroom", 12, 9, "floor_wood.png", WOOD);
-            r.setStart(6, 5);
+            r.setStart(3, 2);
             r.addDoor(11, 4, Door.EAST, "living", "bedroom1_living");
             r.addDecor("rug.png", 3, 3, 3, 2);
             r.addFlashlight(6, 6);
