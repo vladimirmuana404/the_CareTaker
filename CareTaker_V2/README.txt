@@ -30,9 +30,9 @@ CONTROLS
   where they are. The baseball bat is in the starting bedroom; select it and
   press E near the caretaker to stun her for 15 seconds.
   The Back Exit keeps its padlock but uses a number puzzle instead of a key:
-  read the shape guide in the Master Bedroom, then find and read all four
-  numbered scratched papers. Press E at the Back Exit padlock to enter the
-  four-digit code. The Front and Garage exits still use their keys.
+  read the shape order in the Master Bedroom, then find all four scratched
+  papers that map shapes to numbers. Press E at the Back Exit padlock to enter
+  the four-digit code. The Front and Garage exits still use their keys.
 
 HOW THE MAP WORKS
   The game shows ONE FULL ROOM at a time. Walk through a door (a gap in the wall)

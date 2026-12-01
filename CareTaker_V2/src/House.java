@@ -122,7 +122,7 @@ public class House {
             r.addSolid("bed.png", 8, 1, 2, 3, "A bed with blue sheets.");
             r.addSolid("nightstand.png", 10, 1, 1, 1, "A nightstand with a lamp.");
             r.addSolid("plant.png", 10, 7, 1, 1, "A potted plant.");
-            r.addScratchedPaper(5, 6, "TRIANGLE", 1);
+            r.addScratchedPaper(5, 6, "TRIANGLE", 4);
 
         } else if (key.equals("bathroom")) {
             r = newRoom(key, "Bathroom", 10, 8, "floor_bathroom.png", BATH);
@@ -132,7 +132,7 @@ public class House {
             r.addSolid("toilet.png", 3, 1, 1, 1, "A toilet.");
             r.addSolid("sink.png", 5, 1, 1, 1, "A sink with a cracked mirror.");
             r.addSolid("plant.png", 8, 6, 1, 1, "A small plant.");
-            r.addScratchedPaper(6, 6, "CIRCLE", 2);
+            r.addScratchedPaper(6, 6, "CIRCLE", 7);
 
         } else if (key.equals("hallway")) {
             r = newRoom(key, "Hallway", 16, 12, "floor_wood.png", WOOD);
@@ -170,7 +170,7 @@ public class House {
                     "kitchen_garage_exit", "the fridge", false);
             r.addSolid("table.png", 4, 4, 2, 2, "A heavy kitchen table.");
             r.addSolid("plant.png", 10, 7, 1, 1, "A wilted herb pot.");
-            r.addScratchedPaper(2, 7, "SQUARE", 3);
+            r.addScratchedPaper(2, 7, "SQUARE", 2);
 
         } else if (key.equals("storage")) {
             r = newRoom(key, "Storage Room", 12, 9, "floor_stone.png", STONE);
@@ -208,7 +208,7 @@ public class House {
                     "dining_garage", "the china cabinet", false);
             r.addSolid("nightstand.png", 10, 1, 1, 1, "A side table with a lamp.");
             r.addSolid("plant.png", 1, 7, 1, 1, "A potted plant.");
-            r.addScratchedPaper(6, 7, "STAR", 4);
+            r.addScratchedPaper(6, 7, "STAR", 9);
 
         } else {
             // garage

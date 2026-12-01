@@ -74,8 +74,8 @@ public class Room {
         furniture.add(new Furniture(col, row, null, 0, true));
     }
 
-    public void addScratchedPaper(int col, int row, String shape, int order) {
-        furniture.add(new Furniture(col, row, shape, order, false));
+    public void addScratchedPaper(int col, int row, String shape, int number) {
+        furniture.add(new Furniture(col, row, shape, number, false));
     }
 
     public ArrayList<String> getUnfoundKeyHints() {

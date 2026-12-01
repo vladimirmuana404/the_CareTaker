@@ -925,7 +925,7 @@ public class GamePanel extends JPanel implements ActionListener {
         String code;
         try {
             code = JOptionPane.showInputDialog(this,
-                    "Enter the 4-digit number from the numbered papers.",
+                    "Use the shape order and the shape-to-number papers.",
                     "Back Exit Padlock", JOptionPane.QUESTION_MESSAGE);
         } finally {
             puzzleDialogOpen = false;

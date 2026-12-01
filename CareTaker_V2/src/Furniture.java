@@ -10,6 +10,10 @@ import java.awt.Rectangle;
 // Beds, wardrobes, desks, sofas, crates, plants and rugs are all this one class.
 public class Furniture extends GameObject implements Interactable {
 
+    private static final String[] PUZZLE_SHAPE_SEQUENCE = {
+        "TRIANGLE", "CIRCLE", "SQUARE", "STAR"
+    };
+
     private String name;          // e.g. "bed" (also used for the placeholder label)
     private boolean solid;        // true = blocks the player. false = decoration (rug)
     private boolean hideable;     // Phase 4: the player will be able to hide here
@@ -23,7 +27,7 @@ public class Furniture extends GameObject implements Interactable {
     private boolean baseballBatPickup;
     private boolean baseballBatCollected;
     private String puzzleShape;
-    private int puzzleOrder;
+    private int puzzleNumber;
     private boolean shapeGuide;
     private boolean puzzleDiscovered;
 
@@ -81,13 +85,13 @@ public class Furniture extends GameObject implements Interactable {
         }
     }
 
-    public Furniture(int col, int row, String puzzleShape, int puzzleOrder,
+    public Furniture(int col, int row, String puzzleShape, int puzzleNumber,
                      boolean shapeGuide) {
         super(col * TileMap.TILE_SIZE, row * TileMap.TILE_SIZE,
                 TileMap.TILE_SIZE, TileMap.TILE_SIZE);
-        if (shapeGuide ? puzzleShape != null || puzzleOrder != 0
-                : !isKnownPuzzleShape(puzzleShape) || puzzleOrder < 1
-                        || puzzleOrder > House.PUZZLE_PAPER_COUNT) {
+        if (shapeGuide ? puzzleShape != null || puzzleNumber != 0
+                : !isKnownPuzzleShape(puzzleShape) || puzzleNumber < 0
+                        || puzzleNumber > 9) {
             throw new IllegalArgumentException("Invalid puzzle note.");
         }
         this.name = shapeGuide ? "shape guide" : "scratched paper";
@@ -95,7 +99,7 @@ public class Furniture extends GameObject implements Interactable {
         this.hideable = false;
         this.description = "";
         this.puzzleShape = puzzleShape;
-        this.puzzleOrder = puzzleOrder;
+        this.puzzleNumber = puzzleNumber;
         this.shapeGuide = shapeGuide;
     }
 
@@ -114,11 +118,17 @@ public class Furniture extends GameObject implements Interactable {
 
     public String getPuzzleNoteText() {
         if (shapeGuide) {
-            return "Shape guide\nTriangle = 4\nCircle = 7\nSquare = 2\nStar = 9\n"
-                    + "Use the numbered papers in order.";
+            StringBuilder guide = new StringBuilder("Back Exit shape order");
+            for (String shape : PUZZLE_SHAPE_SEQUENCE) {
+                guide.append("\n").append(formatPuzzleShape(shape));
+            }
+            return guide.toString();
         }
-        return "Scratched paper " + puzzleOrder + " of " + House.PUZZLE_PAPER_COUNT
-                + "\nThe shape is a " + puzzleShape.toLowerCase() + ".";
+        return formatPuzzleShape(puzzleShape) + " = " + puzzleNumber;
+    }
+
+    private String formatPuzzleShape(String shape) {
+        return shape.substring(0, 1) + shape.substring(1).toLowerCase();
     }
 
     public void discoverPuzzleNote() {
@@ -263,15 +273,20 @@ public class Furniture extends GameObject implements Interactable {
         g.drawRect(x, y, width, height);
         if (shapeGuide) {
             g.setColor(new Color(92, 72, 54));
-            g.drawLine(x + 4, y + 5, x + width - 4, y + 5);
-            g.drawLine(x + 4, y + 9, x + width - 4, y + 9);
-            g.drawLine(x + 4, y + 13, x + width - 4, y + 13);
-            g.drawLine(x + 4, y + 17, x + width - 4, y + 17);
+            int centerY = y + height / 2;
+            for (int i = 0; i < PUZZLE_SHAPE_SEQUENCE.length; i++) {
+                int centerX = x + 4 + i * 4;
+                drawPuzzleShape(g, PUZZLE_SHAPE_SEQUENCE[i], centerX, centerY, 2);
+                if (i < PUZZLE_SHAPE_SEQUENCE.length - 1) {
+                    g.drawLine(centerX + 2, centerY, centerX + 4, centerY);
+                }
+            }
         } else {
             g.setColor(new Color(114, 43, 42));
-            g.setFont(new Font("Monospaced", Font.BOLD, 8));
-            g.drawString(Integer.toString(puzzleOrder), x + 2, y + 7);
-            drawPuzzleShape(g, puzzleShape, x + width / 2 + 2, y + height / 2 + 2, 7);
+            drawPuzzleShape(g, puzzleShape, x + 8, y + height / 2, 4);
+            g.setFont(new Font("Monospaced", Font.BOLD, 7));
+            g.drawString("=", x + 13, y + height / 2 + 3);
+            g.drawString(Integer.toString(puzzleNumber), x + 17, y + height / 2 + 3);
         }
     }
 
