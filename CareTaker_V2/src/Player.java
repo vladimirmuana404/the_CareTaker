@@ -40,8 +40,8 @@ public class Player extends GameObject {
     }
 
     // OOP - ENCAPSULATION: private data, changed only through this class's methods.
-    private int walkSpeed = 2;
-    private int runSpeed = 4;
+    private int walkSpeed = 1;
+    private int runSpeed = 2;
     private boolean running = false;   // Phase 4: running will make noise
     private double stamina = MAX_STAMINA;
     private boolean staminaExhausted;

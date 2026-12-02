@@ -3,15 +3,17 @@ THE CARETAKER: NO ROOM TO ESCAPE  (Version 3: the whole house, one room at a tim
 FOLDERS
   src/      all .java files
   assets/   your images and sounds (see assets/README.txt)
+  lib/      JLayer MP3 playback library and license
 
-RUN (open a terminal IN THIS FOLDER, not inside src):
-    javac -d bin src/*.java
-    java -cp bin Main
-  (delete the old "bin" folder first if you had an older version)
-
-RUN IN AN IDE: open THIS folder as the project and run Main.java.
-  The working directory must be this folder or the assets will not be found
-  (the console prints MISSING: ... if that happens).
+RUN (open this folder and run):
+    run.bat
+  This recompiles all Java sources into bin before each launch and uses bin
+  and the JLayer MP3 library explicitly, avoiding stale .class files in src
+  or an IDE output folder.
+  The working directory is set to this folder so assets and saves are found.
+  To compile without launching the game, run: run.bat --build-only
+  In VS Code, choose the "CareTaker: Launch" debug configuration; it builds
+  first and includes the MP3 library on the runtime classpath.
   The game opens in a centered window; press Alt+F4 to close it.
   Choose NEW GAME to select a character, or LOAD GAME to resume the autosave.
   Progress is saved every two seconds, when returning to the menu, and when closing.

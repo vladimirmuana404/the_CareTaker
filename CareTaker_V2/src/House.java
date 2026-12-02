@@ -204,11 +204,11 @@ public class House {
             r.setStart(2, 4);
             r.addDoor(0, 4, Door.WEST, "hallway", "hallway_dining");
             r.addDoor(11, 4, Door.EAST, "garage", "dining_garage");
-            r.addSolid("table.png", 4, 3, 2, 2, "A dining table set for guests who never came.");
-            r.addKeyHiddenIn("bookshelf.png", 8, 1, 2, 1, "A china cabinet.",
-                    "dining_garage", "the china cabinet", false);
-            r.addSolid("nightstand.png", 10, 1, 1, 1, "A side table with a lamp.");
-            r.addSolid("plant.png", 1, 7, 1, 1, "A potted plant.");
+            r.addHideable("table.png", 4, 3, 2, 2, "A dining table set for guests who never came.");
+            r.addKeyHiddenIn("plant.png", 1, 7, 1, 1, "A potted plant.",
+                    "dining_garage", "the potted plant", false);
+            r.addSolid("nightstand.png", 1, 3, 1, 1, "A side table with a lamp.");
+            r.addSolid("bookshelf.png", 9, 1, 2, 1, "A china cabinet.");
             r.addScratchedPaper(6, 7, "STAR", 9);
 
         } else {

@@ -15,6 +15,7 @@ public class Main {
         window.addWindowListener(new WindowAdapter() {
             public void windowClosing(WindowEvent e) {
                 panel.saveGame();
+                panel.stopMenuMusic();
             }
         });
         window.pack();

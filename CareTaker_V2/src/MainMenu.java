@@ -46,12 +46,16 @@ public class MainMenu {
     // ASSET LINK: assets/images/menu/menu_bg.png and title.png
     private Image background;
     private Image title;
+    private Image malePreview;
+    private Image femalePreview;
     private BufferedImage glowMask;
     private BufferedImage glowLayer;
 
     public MainMenu() {
         background = AssetLoader.load("images/menu/menu_bg.png");
         title = AssetLoader.load("images/menu/title.png");
+        malePreview = AssetLoader.load("images/player/male/player_down.png");
+        femalePreview = AssetLoader.load("images/player/female/player_down.png");
         glowMask = createGlowMask(background);
     }
 
@@ -284,6 +288,7 @@ public class MainMenu {
             drawItems(g, mainItems, w, h);
         } else if (screen == GENDER) {
             drawItems(g, genderItems, w, h);
+            drawGenderPreviews(g, w, h);
         } else if (screen == SETTINGS) {
             drawItems(g, getSettingsItems(), w, h);
         } else {
@@ -458,6 +463,40 @@ public class MainMenu {
             }
             g.drawString(labels[i], left + 70, centerY + 9);
         }
+    }
+
+    private void drawGenderPreviews(Graphics2D g, int w, int h) {
+        int centerX = Math.round(w * (535f / 768));
+        centerX = Math.max(135, Math.min(w - 135, centerX));
+        int spacing = Math.min(58, Math.max(36, (h - 340) / (genderItems.length - 1)));
+        int centerY = Math.round(h * (280f / 576));
+        int portraitSize = 56;
+        int cardSize = 64;
+        int cardX = Math.max(8, centerX - 135 - cardSize - 12);
+        Graphics2D portraitGraphics = (Graphics2D) g.create();
+        portraitGraphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+
+        Image[] portraits = { malePreview, femalePreview };
+        for (int i = 0; i < portraits.length; i++) {
+            int cardY = centerY + i * spacing - cardSize / 2;
+            portraitGraphics.setColor(new Color(20, 10, 14, 220));
+            portraitGraphics.fillRect(cardX, cardY, cardSize, cardSize);
+            portraitGraphics.setColor(i == selected
+                    ? new Color(230, 50, 60)
+                    : new Color(105, 85, 95));
+            portraitGraphics.drawRect(cardX, cardY, cardSize - 1, cardSize - 1);
+            if (i == selected) {
+                portraitGraphics.drawRect(cardX + 2, cardY + 2, cardSize - 5, cardSize - 5);
+            }
+
+            Image portrait = portraits[i];
+            if (portrait != null && portrait.getWidth(null) > 0 && portrait.getHeight(null) > 0) {
+                portraitGraphics.drawImage(portrait, cardX + (cardSize - portraitSize) / 2,
+                        cardY + (cardSize - portraitSize) / 2, portraitSize, portraitSize, null);
+            }
+        }
+        portraitGraphics.dispose();
     }
 
     private void drawCredits(Graphics2D g) {

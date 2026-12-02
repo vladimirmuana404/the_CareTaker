@@ -41,6 +41,7 @@ public class GamePanel extends JPanel implements ActionListener {
     private static final int PLAYING = 1;
     private int state = MENU;
     private MainMenu menu = new MainMenu();
+    private final MenuMusic menuMusic = new MenuMusic();
 
     private House house = new House();
     private Room room; // the room the player is in right now
@@ -97,6 +98,7 @@ public class GamePanel extends JPanel implements ActionListener {
         escapedName = "";
         darknessOn = menu.isDarknessOn();
         keys.interactPressed = false;
+        menuMusic.stop();
         state = PLAYING;
         lastAutoSaveNanos = System.nanoTime();
         saveGame();
@@ -117,6 +119,7 @@ public class GamePanel extends JPanel implements ActionListener {
         gameLost = false;
         menu.reset();
         state = MENU;
+        menuMusic.start();
         updateMenuCursor();
     }
 
@@ -396,6 +399,7 @@ public class GamePanel extends JPanel implements ActionListener {
         keys.interactPressed = false;
         keys.hidePressed = false;
         keys.inventorySlotPressed = -1;
+        menuMusic.stop();
         state = PLAYING;
         lastAutoSaveNanos = System.nanoTime();
     }
@@ -446,6 +450,7 @@ public class GamePanel extends JPanel implements ActionListener {
         setBackground(Color.BLACK);
         setFocusable(true);
         addKeyListener(keys);
+        menuMusic.start();
         MouseAdapter mouseHandler = new MouseAdapter() {
             public void mouseMoved(MouseEvent e) {
                 updateMenuMouse(e);
@@ -478,6 +483,10 @@ public class GamePanel extends JPanel implements ActionListener {
 
         timer = new Timer(16, this); // calls actionPerformed every 16 ms
         timer.start();
+    }
+
+    public void stopMenuMusic() {
+        menuMusic.stop();
     }
 
     // Shows a new room. 'fromKey' is the room the player just left (null at the
@@ -723,6 +732,7 @@ public class GamePanel extends JPanel implements ActionListener {
         } else if (action.equals("load")) {
             loadGame();
         } else if (action.equals("quit")) {
+            menuMusic.stop();
             System.exit(0);
         }
         updateMenuCursor();
@@ -1139,6 +1149,7 @@ public class GamePanel extends JPanel implements ActionListener {
         }
 
         drawHud(g2); // 4. portrait, hearts, inventory slots
+        drawPuzzleClues(g2);
         drawMessage(g2); // 5. messages from the player
         drawBanner(g2); // 6. room name
         if (playerCaught) {
@@ -1147,6 +1158,35 @@ public class GamePanel extends JPanel implements ActionListener {
             drawFinished(g2);
         }
         g2.dispose();
+    }
+
+    private void drawPuzzleClues(Graphics2D g) {
+        ArrayList<Furniture> discoveredClues = new ArrayList<Furniture>();
+        for (String roomKey : House.getRoomKeys()) {
+            for (Furniture item : house.getRoom(roomKey).getFurniture()) {
+                if (item.isScratchedPaper() && item.isPuzzleDiscovered()) {
+                    discoveredClues.add(item);
+                }
+            }
+        }
+        if (discoveredClues.isEmpty()) {
+            return;
+        }
+
+        int iconX = 16;
+        int rowHeight = 38;
+        int firstRowY = Math.max(96,
+                (viewportHeight - discoveredClues.size() * rowHeight) / 2);
+        g.setFont(new Font("Monospaced", Font.BOLD, 18));
+        g.setColor(Color.WHITE);
+        for (int i = 0; i < discoveredClues.size(); i++) {
+            Furniture clue = discoveredClues.get(i);
+            int rowY = firstRowY + i * rowHeight;
+            java.awt.Image shapeImage = AssetLoader.load(
+                    "images/puzzle/" + clue.getPuzzleShape() + ".png");
+            g.drawImage(shapeImage, iconX, rowY, 32, 32, null);
+            g.drawString("= " + clue.getPuzzleNumber(), iconX + 40, rowY + 23);
+        }
     }
 
     // A small "E" key icon that floats above the player's head

@@ -29,6 +29,8 @@ images/caretaker/running/<direction>_01.png - _08.png  directional chase cycles
 images/caretaker/searching/search_01.png - _08.png     searching animation
 Caretaker frames scale to 48x72 on screen; the collision hitbox remains 28x24.
 images/items/flashlight.png           16x16         starting-room flashlight pickup and inventory icon
+images/puzzle/<SHAPE>.png             16x16         transparent shape clue icons
+sounds/bgm1.mp3                       main-menu background music
 
 images/tiles/floor_wood.png           16x16         bedrooms, living room, hallway, dining room
 images/tiles/floor_tile.png           16x16         kitchen
@@ -66,8 +68,6 @@ images/furniture/crate.png            16x16
 images/furniture/nightstand.png       16x16
 images/furniture/toilet.png           16x16
 images/furniture/sink.png             16x16
-sounds/                               empty for now (Phase 6)
-
 CHARACTERS: the player and the Caretaker are drawn 16x16 and shown 56x56 on screen
 (change CHARACTER_SIZE in GameObject.java to make them bigger or smaller).
 Their hitbox is only the feet area (28x24). See setCharacterSprite() in GameObject.java.

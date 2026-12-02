@@ -1,0 +1,17 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "CareTaker: build",
+      "type": "shell",
+      "command": "${workspaceFolder}\\CareTaker_V2\\run.bat",
+      "args": [
+        "--build-only"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}\\CareTaker_V2"
+      },
+      "problemMatcher": []
+    }
+  ]
+}
