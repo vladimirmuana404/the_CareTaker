@@ -55,9 +55,14 @@ public class Room {
     }
     public void addKeyHiddenIn(String file, int col, int row, int w, int h, String text,
                                String doorId, String locationHint, boolean hideable) {
+        addKeyHiddenIn(file, col, row, w, h, text, doorId, locationHint, hideable, false);
+    }
+    public void addKeyHiddenIn(String file, int col, int row, int w, int h, String text,
+                               String doorId, String locationHint, boolean hideable,
+                               boolean keyOnLeft) {
         String keyHint = "Hint: Check " + locationHint + " for a key.";
         furniture.add(new Furniture(file, col, row, w, h, true, hideable,
-                text, doorId, keyHint));
+                text, doorId, keyHint, false, false, keyOnLeft));
     }
 
     public void addFlashlight(int col, int row) {
@@ -68,6 +73,14 @@ public class Room {
     public void addBaseballBat(int col, int row) {
         furniture.add(new Furniture("baseball_bat.png", col, row, 1, 1, true,
                 false, "A baseball bat.", null, null, false, true));
+    }
+
+    public void addShapeGuide(int col, int row) {
+        furniture.add(new Furniture(col, row, null, 0, true));
+    }
+
+    public void addScratchedPaper(int col, int row, String shape, int number) {
+        furniture.add(new Furniture(col, row, shape, number, false));
     }
 
     public ArrayList<String> getUnfoundKeyHints() {

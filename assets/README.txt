@@ -9,17 +9,31 @@ one at a time. To swap art: save a PNG with the SAME NAME and run again.
 Use PNG with a transparent background. Do not anti-alias or blur: crisp pixels!
 
 FILE (inside assets/)                 NATIVE SIZE   NOTES
-images/player/                        player sprites and directional walk frames
-images/player/player_down.png         facing down (front)
-images/player/player_up.png           facing up (back)
-images/player/player_left.png         facing left
-images/player/player_right.png        facing right
-images/player/Back_1.png - Back_4.png  walking away
-images/player/Front_2.png - Front_3.png walking toward the screen
-images/player/Left_1.png - Left_4.png  walking left
-images/player/Right_1.png - Right_4.png walking right
-images/caretaker.png                  16x16
+images/player/male/                   male character and directional walk frames
+images/player/female/                 female character and directional walk frames
+images/player/<gender>/player_down.png  facing down (front)
+images/player/<gender>/player_up.png    facing up (back)
+images/player/<gender>/player_left.png  facing left
+images/player/<gender>/player_right.png facing right
+images/player/<gender>/Back_1.png - Back_4.png  walking away
+images/player/<gender>/Front_2.png - Front_3.png walking toward the screen
+images/player/<gender>/Left_1.png - Left_4.png  walking left
+images/player/<gender>/Right_1.png - Right_4.png walking right
+The female front-facing sprite is in images/player/female/player_down.png.
+The female down-walk uses this sprite; other directions currently use copies of
+the available shared frames until matching female directional art is added.
+images/caretaker.png                  16x16         legacy static caretaker sprite
+images/caretaker/idle.png             64x96         animated caretaker idle pose
+images/caretaker/walking/<direction>_01.png - _08.png  directional walk cycles
+images/caretaker/running/<direction>_01.png - _08.png  directional chase cycles
+images/caretaker/searching/search_01.png - _08.png     searching animation
+Caretaker frames scale to 48x72 on screen; the collision hitbox remains 28x24.
 images/items/flashlight.png           16x16         starting-room flashlight pickup and inventory icon
+images/puzzle/<SHAPE>.png             16x16         transparent shape clue icons
+sounds/bgm1.mp3                       main-menu background music
+sounds/bgm2.mp3                       gameplay background music
+sounds/bgm3.mp3                       caretaker chase background music
+sounds/cursor_bgm.wav                 menu button hover sound effect
 
 images/tiles/floor_wood.png           16x16         bedrooms, living room, hallway, dining room
 images/tiles/floor_tile.png           16x16         kitchen
@@ -57,8 +71,6 @@ images/furniture/crate.png            16x16
 images/furniture/nightstand.png       16x16
 images/furniture/toilet.png           16x16
 images/furniture/sink.png             16x16
-sounds/                               empty for now (Phase 6)
-
 CHARACTERS: the player and the Caretaker are drawn 16x16 and shown 56x56 on screen
 (change CHARACTER_SIZE in GameObject.java to make them bigger or smaller).
 Their hitbox is only the feet area (28x24). See setCharacterSprite() in GameObject.java.

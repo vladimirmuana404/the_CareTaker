@@ -40,8 +40,8 @@ public class Player extends GameObject {
     }
 
     // OOP - ENCAPSULATION: private data, changed only through this class's methods.
-    private int walkSpeed = 2;
-    private int runSpeed = 4;
+    private int walkSpeed = 1;
+    private int runSpeed = 2;
     private boolean running = false;   // Phase 4: running will make noise
     private double stamina = MAX_STAMINA;
     private boolean staminaExhausted;
@@ -71,6 +71,7 @@ public class Player extends GameObject {
     private Image baseballBatImage;
     private boolean hasFlashlight;
     private boolean flashlightOn;
+    private String gender = "male";
 
     private String message = "";
     private int messageTimer = 0;      // frames left before the message disappears
@@ -80,38 +81,55 @@ public class Player extends GameObject {
         super(0, 0, 28, 24);                 // hitbox = the feet area only (width 28, height 24)
         setCharacterSprite();                // the big picture is drawn around the hitbox
         this.keys = keys;
-
-        upImage = AssetLoader.load("images/player/player_up.png");
-        downImage = AssetLoader.load("images/player/player_down.png");
-        leftImage = AssetLoader.load("images/player/player_left.png");
-        rightImage = AssetLoader.load("images/player/player_right.png");
-        upWalkFrames = new Image[] {
-                AssetLoader.load("images/player/Back_1.png"),
-                AssetLoader.load("images/player/Back_2.png"),
-                AssetLoader.load("images/player/Back_3.png"),
-                AssetLoader.load("images/player/Back_4.png")
-        };
-        downWalkFrames = new Image[] {
-                downImage,
-                AssetLoader.load("images/player/Front_2.png"),
-                AssetLoader.load("images/player/Front_3.png")
-        };
-        leftWalkFrames = new Image[] {
-                AssetLoader.load("images/player/Left_1.png"),
-                AssetLoader.load("images/player/Left_2.png"),
-                AssetLoader.load("images/player/Left_3.png"),
-                AssetLoader.load("images/player/Left_4.png")
-        };
-        rightWalkFrames = new Image[] {
-                AssetLoader.load("images/player/Right_1.png"),
-                AssetLoader.load("images/player/Right_2.png"),
-                AssetLoader.load("images/player/Right_3.png"),
-                AssetLoader.load("images/player/Right_4.png")
-        };
+        loadCharacterSprites();
         keyImage = AssetLoader.load("images/items/bedroom_key.png");
         flashlightImage = AssetLoader.load("images/items/flashlight.png");
         baseballBatImage = AssetLoader.load("images/items/baseball_bat.png");
         setFacing(DOWN);
+    }
+
+    public String getGender() { return gender; }
+
+    public void setGender(String gender) {
+        if (!"male".equals(gender) && !"female".equals(gender)) {
+            throw new IllegalArgumentException("Unknown character gender: " + gender);
+        }
+        this.gender = gender;
+        loadCharacterSprites();
+        setFacing(facing);
+    }
+
+    private void loadCharacterSprites() {
+        String folder = "images/player/" + gender + "/";
+        upImage = AssetLoader.load(folder + "player_up.png");
+        downImage = AssetLoader.load(folder + "player_down.png");
+        leftImage = AssetLoader.load(folder + "player_left.png");
+        rightImage = AssetLoader.load(folder + "player_right.png");
+        upWalkFrames = new Image[] {
+                AssetLoader.load(folder + "Back_1.png"),
+                AssetLoader.load(folder + "Back_2.png"),
+                AssetLoader.load(folder + "Back_3.png"),
+                AssetLoader.load(folder + "Back_4.png")
+        };
+        downWalkFrames = "female".equals(gender)
+                ? new Image[] { downImage, downImage, downImage }
+                : new Image[] {
+                        downImage,
+                        AssetLoader.load(folder + "Front_2.png"),
+                        AssetLoader.load(folder + "Front_3.png")
+                };
+        leftWalkFrames = new Image[] {
+                AssetLoader.load(folder + "Left_1.png"),
+                AssetLoader.load(folder + "Left_2.png"),
+                AssetLoader.load(folder + "Left_3.png"),
+                AssetLoader.load(folder + "Left_4.png")
+        };
+        rightWalkFrames = new Image[] {
+                AssetLoader.load(folder + "Right_1.png"),
+                AssetLoader.load(folder + "Right_2.png"),
+                AssetLoader.load(folder + "Right_3.png"),
+                AssetLoader.load(folder + "Right_4.png")
+        };
     }
 
     // Changes the direction AND swaps the picture to match.
@@ -153,6 +171,14 @@ public class Player extends GameObject {
     public void resetStamina() {
         stamina = MAX_STAMINA;
         staminaExhausted = false;
+    }
+
+    public void resetHealth() {
+        health = 3;
+    }
+
+    public void loseHeart() {
+        health = Math.max(0, health - 1);
     }
 
     // OOP - POLYMORPHISM: the player's own version of update()
@@ -449,6 +475,79 @@ public class Player extends GameObject {
     public double getStamina() { return stamina; }
     public int getHealth() { return health; }
     public int getFacing() { return facing; }
+    public void setFacingDirection(int direction) {
+        if (direction < UP || direction > RIGHT) {
+            throw new IllegalArgumentException("Unknown player facing direction: " + direction);
+        }
+        setFacing(direction);
+    }
+
+    public ArrayList<String> getInventorySaveData() {
+        ArrayList<String> items = new ArrayList<String>();
+        for (InventoryItem item : inventory) {
+            if (item.isFlashlight()) {
+                items.add("flashlight");
+            } else if (item.isBaseballBat()) {
+                items.add("baseball_bat");
+            } else {
+                items.add("key:" + item.getDoorId());
+            }
+        }
+        return items;
+    }
+
+    public void restoreSavedState(ArrayList<String> savedItems, int selectedSlot,
+                                  double savedStamina, int savedHealth, int savedFacing,
+                                  int savedX, int savedY, boolean savedFlashlightOn) {
+        if (savedItems.size() > INVENTORY_CAPACITY
+                || selectedSlot < 0 || selectedSlot >= INVENTORY_CAPACITY
+                || savedStamina < 0 || savedStamina > MAX_STAMINA
+                || savedHealth < 0 || savedHealth > 3
+                || savedFacing < UP || savedFacing > RIGHT
+                || savedX < 0 || savedY < 0) {
+            throw new IllegalArgumentException("Saved player state is out of range.");
+        }
+
+        ArrayList<InventoryItem> restoredItems = new ArrayList<InventoryItem>();
+        boolean restoredFlashlight = false;
+        for (String savedItem : savedItems) {
+            if ("flashlight".equals(savedItem)) {
+                if (restoredFlashlight) {
+                    throw new IllegalArgumentException("Saved inventory has duplicate flashlights.");
+                }
+                restoredFlashlight = true;
+                restoredItems.add(new InventoryItem(null, true, false));
+            } else if ("baseball_bat".equals(savedItem)) {
+                restoredItems.add(new InventoryItem(null, false, true));
+            } else if (savedItem.startsWith("key:") && savedItem.length() > 4) {
+                restoredItems.add(new InventoryItem(savedItem.substring(4), false, false));
+            } else {
+                throw new IllegalArgumentException("Saved inventory contains an unknown item.");
+            }
+        }
+        if (savedFlashlightOn && !restoredFlashlight) {
+            throw new IllegalArgumentException("Saved flashlight state is inconsistent.");
+        }
+
+        inventory.clear();
+        inventory.addAll(restoredItems);
+        selectedInventorySlot = selectedSlot;
+        stamina = savedStamina;
+        health = savedHealth;
+        staminaExhausted = false;
+        running = false;
+        hasFlashlight = restoredFlashlight;
+        flashlightOn = savedFlashlightOn;
+        setX(savedX);
+        setY(savedY);
+        wasWalking = false;
+        walkFrame = 0;
+        walkAnimationTimer = 0;
+        message = "";
+        messageTimer = 0;
+        foundDoorKey = null;
+        setFacing(savedFacing);
+    }
 
     // The front-facing picture, used for the HUD portrait (it should not turn around).
     public Image getPortrait() { return downImage; }

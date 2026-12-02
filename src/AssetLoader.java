@@ -12,7 +12,7 @@ import java.util.Set;
 import javax.imageio.ImageIO;
 
 // ASSET LINKING: every image in the game is loaded through this one class.
-// Give it a path INSIDE the "assets" folder, e.g. "images/player/player_down.png".
+// Give it a path INSIDE the "assets" folder, e.g. "images/player/male/player_down.png".
 // If the file is missing it returns null and the game draws a placeholder shape.
 public class AssetLoader {
 
