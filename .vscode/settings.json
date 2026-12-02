@@ -1,0 +1,33 @@
+{
+  "terminal.integrated.profiles.windows": {
+    "CareTaker Command Prompt": {
+      "path": "C:\\Windows\\System32\\cmd.exe",
+      "env": {
+        "PATH": "C:\\Program Files\\nodejs;${env:PATH}"
+      }
+    }
+  },
+  "terminal.integrated.defaultProfile.windows": "CareTaker Command Prompt",
+  "terminal.integrated.automationProfile.windows": {
+    "path": "C:\\Windows\\System32\\cmd.exe",
+    "env": {
+      "PATH": "C:\\Program Files\\nodejs;${env:PATH}"
+    }
+  },
+  "java.project.sourcePaths": [
+    "CareTaker_V2/src"
+  ],
+  "java.project.outputPath": "CareTaker_V2/bin",
+  "java.project.referencedLibraries": [
+    "CareTaker_V2/lib/**/*.jar"
+  ]
+}
+{
+  "java.project.sourcePaths": [
+    "CareTaker_V2/src"
+  ],
+  "java.project.outputPath": "CareTaker_V2/bin",
+  "java.project.referencedLibraries": [
+    "CareTaker_V2/lib/*.jar"
+  ]
+}

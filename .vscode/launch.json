@@ -1,0 +1,17 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "CareTaker: Launch",
+      "request": "launch",
+      "mainClass": "Main",
+      "classPaths": [
+        "${workspaceFolder}\\CareTaker_V2\\bin",
+        "${workspaceFolder}\\CareTaker_V2\\lib\\jlayer-1.0.1.jar"
+      ],
+      "cwd": "${workspaceFolder}\\CareTaker_V2",
+      "preLaunchTask": "CareTaker: build"
+    }
+  ]
+}
