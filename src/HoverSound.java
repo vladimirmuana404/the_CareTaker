@@ -9,13 +9,18 @@ import javax.sound.sampled.UnsupportedAudioFileException;
 
 public final class HoverSound {
 
-    private static final Path TRACK = Paths.get("assets", "sounds", "cursor_bgm.wav");
+    private final Path track;
 
     private Clip clip;
     private boolean playWhenReady;
     private boolean closed;
 
     public HoverSound() {
+        this("assets/sounds/cursor_bgm.wav");
+    }
+
+    public HoverSound(String track) {
+        this.track = Paths.get(track);
         Thread loader = new Thread(this::loadClip, "menu-hover-sound-loader");
         loader.setDaemon(true);
         loader.start();
@@ -51,7 +56,7 @@ public final class HoverSound {
 
     private void loadClip() {
         Clip loadedClip = null;
-        try (AudioInputStream stream = AudioSystem.getAudioInputStream(TRACK.toFile())) {
+        try (AudioInputStream stream = AudioSystem.getAudioInputStream(track.toFile())) {
             loadedClip = AudioSystem.getClip();
             loadedClip.open(stream);
             synchronized (this) {
@@ -66,7 +71,7 @@ public final class HoverSound {
                 }
             }
         } catch (IOException | LineUnavailableException | UnsupportedAudioFileException e) {
-            System.err.println("Unable to load menu hover sound " + TRACK + ": "
+            System.err.println("Unable to load menu sound " + track + ": "
                     + e.getMessage());
         } finally {
             if (loadedClip != null) {

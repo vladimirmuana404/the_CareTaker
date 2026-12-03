@@ -27,13 +27,14 @@ CONTROLS
   ENTER = select   ESC = back
   WASD / Arrows = move   SHIFT = run (uses stamina; recovers when not running)
   1-4 = select an inventory slot   E = interact / use the selected key
-  H = hide near a hiding spot; move, press H again, or press E to come out
+  H = hide under beds or near other hiding spots; move, press H again, or press E to come out
   F = toggle the flashlight when you have picked it up
   The four inventory slots are shared by keys and the flashlight. Hidden keys
   appear beside furniture; touch one and press E to pick it up. Use the matching
   selected key near a locked door and press E. Full inventory leaves pickups
   where they are. The baseball bat is in the starting bedroom; select it and
-  press E near the caretaker to stun her for 15 seconds.
+  press E near the caretaker to swing it and stun her for 15 seconds. Using a
+  matching key shows it pointing in the direction the player is facing.
   The Back Exit keeps its padlock but uses a number puzzle instead of a key:
   read the shape order in the Master Bedroom, then find all four scratched
   papers that map shapes to numbers. Press E at the Back Exit padlock to enter
@@ -52,7 +53,7 @@ HOW THE MAP WORKS
      Storage <-> Electrical Room   Dining Room <-> Garage      Front Exit = bottom of the Hallway
 
   You start in the Master Bedroom.
-  Doors start locked. Find the key for a specific door by standing near its
+  Doors start locked and block the doorway. Find the key for a specific door by standing near its
   hiding place and pressing E. The equipped key unlocks its door when you get
   close; unlocked doorways stay unlocked from both rooms. Green arrows with a
   name tag are exits.

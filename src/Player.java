@@ -1,7 +1,9 @@
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Image;
+import java.awt.Polygon;
 import java.awt.Rectangle;
+import java.awt.geom.AffineTransform;
 import java.util.ArrayList;
 
 // OOP - INHERITANCE: Player IS-A GameObject.
@@ -17,6 +19,11 @@ public class Player extends GameObject {
 
     private static final double STAMINA_DRAIN_PER_FRAME = 0.35;
     private static final double STAMINA_RECOVERY_PER_FRAME = 0.2;
+    private static final int ACTION_ANIMATION_FRAMES = 18;
+
+    private enum ActionAnimation {
+        NONE, BAT_SWING, KEY_POINT
+    }
 
     public static final class InventoryItem {
         private final String doorId;
@@ -60,10 +67,14 @@ public class Player extends GameObject {
     private boolean wasWalking;
     private int walkFrame;
     private int walkAnimationTimer;
+    private ActionAnimation actionAnimation = ActionAnimation.NONE;
+    private int actionAnimationFrame;
+    private int actionFacing = DOWN;
 
     private KeyHandler keys;
     private TileMap map;                                                  // current level's map
     private ArrayList<Furniture> furniture = new ArrayList<Furniture>();   // current level's furniture
+    private ArrayList<Door> doors = new ArrayList<Door>();
     private ArrayList<InventoryItem> inventory = new ArrayList<InventoryItem>();
     private int selectedInventorySlot;
     private Image keyImage;
@@ -188,6 +199,7 @@ public class Player extends GameObject {
     public void enterRoom(Room room, int col, int row, int facingDirection) {
         map = room.getMap();
         furniture = room.getFurniture();
+        doors = room.getDoors();
         int t = TileMap.TILE_SIZE;
         setX(col * t + (t - getWidth()) / 2);   // center on the tile
         setY(row * t + (t - getHeight()) / 2);
@@ -195,6 +207,8 @@ public class Player extends GameObject {
         message = "";
         messageTimer = 0;
         foundDoorKey = null;
+        actionAnimation = ActionAnimation.NONE;
+        actionAnimationFrame = 0;
     }
 
     public void resetInventory() {
@@ -202,6 +216,8 @@ public class Player extends GameObject {
         selectedInventorySlot = 0;
         hasFlashlight = false;
         flashlightOn = false;
+        actionAnimation = ActionAnimation.NONE;
+        actionAnimationFrame = 0;
     }
 
     public void resetStamina() {
@@ -219,6 +235,12 @@ public class Player extends GameObject {
 
     // OOP - POLYMORPHISM: the player's own version of update()
     public void update() {
+        if (actionAnimation != ActionAnimation.NONE
+                && ++actionAnimationFrame >= ACTION_ANIMATION_FRAMES) {
+            actionAnimation = ActionAnimation.NONE;
+            actionAnimationFrame = 0;
+        }
+
         if (!keys.run) {
             staminaExhausted = false;
         }
@@ -321,6 +343,11 @@ public class Player extends GameObject {
         }
         for (Furniture f : furniture) {
             if (f.isSolid() && next.intersects(f.getBounds())) {
+                return true;
+            }
+        }
+        for (Door door : doors) {
+            if (door.isLocked() && next.intersects(door.getBounds())) {
                 return true;
             }
         }
@@ -473,6 +500,78 @@ public class Player extends GameObject {
     }
 
     public boolean hasInventorySpace() { return inventory.size() < INVENTORY_CAPACITY; }
+
+    public void playBatSwing() {
+        startActionAnimation(ActionAnimation.BAT_SWING, facing);
+    }
+
+    public void playKeyPoint(int direction) {
+        startActionAnimation(ActionAnimation.KEY_POINT, direction);
+    }
+
+    private void startActionAnimation(ActionAnimation animation, int direction) {
+        if (direction < UP || direction > RIGHT) {
+            throw new IllegalArgumentException("Unknown action direction: " + direction);
+        }
+        actionAnimation = animation;
+        actionAnimationFrame = 0;
+        actionFacing = direction;
+    }
+
+    private void drawActionAnimation(Graphics2D graphics) {
+        if (actionAnimation == ActionAnimation.NONE) {
+            return;
+        }
+
+        Graphics2D g = (Graphics2D) graphics.create();
+        double progress = actionAnimationFrame / (double) ACTION_ANIMATION_FRAMES;
+        double centerX = getX() + getWidth() / 2.0;
+        double centerY = getY() + getHeight() / 2.0;
+        double directionAngle = actionFacing == UP ? 0
+                : actionFacing == DOWN ? Math.PI
+                : actionFacing == LEFT ? -Math.PI / 2 : Math.PI / 2;
+
+        if (actionAnimation == ActionAnimation.BAT_SWING) {
+            drawBatSwing(g, centerX, centerY, directionAngle, progress);
+        } else {
+            drawKeyPoint(g, centerX, centerY, directionAngle, progress);
+        }
+        g.dispose();
+    }
+
+    private void drawBatSwing(Graphics2D g, double centerX, double centerY,
+                              double directionAngle, double progress) {
+        double swingAngle = directionAngle - 1.15 + progress * 2.3;
+        AffineTransform original = g.getTransform();
+        g.translate(centerX, centerY);
+        g.rotate(swingAngle);
+
+        Polygon barrel = new Polygon(
+                new int[] { -5, -7, -5, 5, 7, 5 },
+                new int[] { -39, -25, -12, -12, -25, -39 }, 6);
+        g.setColor(new Color(126, 78, 47));
+        g.fillPolygon(barrel);
+        g.setColor(new Color(191, 133, 82));
+        g.fillRect(-2, -35, 3, 18);
+        g.setColor(new Color(76, 48, 37));
+        g.fillRoundRect(-3, -13, 6, 20, 2, 2);
+        g.setColor(new Color(216, 190, 143));
+        g.drawLine(-2, -8, 2, -6);
+        g.setTransform(original);
+    }
+
+    private void drawKeyPoint(Graphics2D g, double centerX, double centerY,
+                              double directionAngle, double progress) {
+        double distance = 10 + 15 * Math.sin(progress * Math.PI);
+        double x = centerX + Math.sin(directionAngle) * distance;
+        double y = centerY - Math.cos(directionAngle) * distance;
+        AffineTransform original = g.getTransform();
+        g.translate(x, y);
+        g.rotate(directionAngle + Math.PI);
+        g.drawImage(keyImage, -12, -12, 24, 24, null);
+        g.setTransform(original);
+    }
+
     public ArrayList<InventoryItem> getInventoryItems() {
         return new ArrayList<InventoryItem>(inventory);
     }
@@ -582,6 +681,8 @@ public class Player extends GameObject {
         message = "";
         messageTimer = 0;
         foundDoorKey = null;
+        actionAnimation = ActionAnimation.NONE;
+        actionAnimationFrame = 0;
         setFacing(savedFacing);
     }
 
@@ -589,25 +690,25 @@ public class Player extends GameObject {
     public Image getPortrait() { return downImage; }
 
     public void draw(Graphics2D g) {
-        if (drawSpriteIfAvailable(g)) {
-            return;
-        }
-        // PLACEHOLDER: blue square with a white mark on the side the player is facing
-        g.setColor(new Color(60, 140, 255));
-        g.fillRect(getX(), getY(), getWidth(), getHeight());
-        g.setColor(Color.WHITE);
-        g.drawRect(getX(), getY(), getWidth(), getHeight());
+        if (!drawSpriteIfAvailable(g)) {
+            // PLACEHOLDER: blue square with a white mark on the side the player is facing
+            g.setColor(new Color(60, 140, 255));
+            g.fillRect(getX(), getY(), getWidth(), getHeight());
+            g.setColor(Color.WHITE);
+            g.drawRect(getX(), getY(), getWidth(), getHeight());
 
-        int cx = getX() + getWidth() / 2;
-        int cy = getY() + getHeight() / 2;
-        if (facing == UP) {
-            g.fillRect(cx - 4, getY() + 2, 8, 4);
-        } else if (facing == DOWN) {
-            g.fillRect(cx - 4, getY() + getHeight() - 6, 8, 4);
-        } else if (facing == LEFT) {
-            g.fillRect(getX() + 2, cy - 4, 4, 8);
-        } else {
-            g.fillRect(getX() + getWidth() - 6, cy - 4, 4, 8);
+            int cx = getX() + getWidth() / 2;
+            int cy = getY() + getHeight() / 2;
+            if (facing == UP) {
+                g.fillRect(cx - 4, getY() + 2, 8, 4);
+            } else if (facing == DOWN) {
+                g.fillRect(cx - 4, getY() + getHeight() - 6, 8, 4);
+            } else if (facing == LEFT) {
+                g.fillRect(getX() + 2, cy - 4, 4, 8);
+            } else {
+                g.fillRect(getX() + getWidth() - 6, cy - 4, 4, 8);
+            }
         }
+        drawActionAnimation(g);
     }
 }

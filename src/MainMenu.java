@@ -18,8 +18,11 @@ public class MainMenu {
     private static final int SETTINGS = 1;
     private static final int CREDITS = 2;
     private static final int GENDER = 3;
+    private static final int PAUSE = 4;
 
     private int screen = MAIN;
+    private int settingsReturnScreen = MAIN;
+    private int settingsReturnSelection = 2;
     private int selected = 0;      // which item the arrow is on
     private int hovered = -1;
     private boolean creditsBackHovered;
@@ -30,6 +33,7 @@ public class MainMenu {
     // DATA STRUCTURE: arrays of text, one entry per menu item.
     private String[] mainItems = { "NEW GAME", "LOAD GAME", "SETTINGS", "CREDITS", "QUIT" };
     private String[] genderItems = { "MALE", "FEMALE", "BACK" };
+    private String[] pauseItems = { "RESUME", "SETTINGS", "QUIT" };
 
     // ---- SETTINGS (add more here later) ----
     private boolean darknessOn = true;
@@ -82,6 +86,12 @@ public class MainMenu {
         screen = MAIN;
         selected = 0;
         notice = "";
+        clearHover();
+    }
+
+    public void showPauseMenu() {
+        screen = PAUSE;
+        selected = 0;
         clearHover();
     }
 
@@ -140,6 +150,8 @@ public class MainMenu {
             action = updateGender(keys);
         } else if (screen == SETTINGS) {
             updateSettings(keys);
+        } else if (screen == PAUSE) {
+            action = updatePause(keys);
         } else {
             updateCredits(keys);
         }
@@ -163,6 +175,19 @@ public class MainMenu {
         }
     }
 
+    public void drawPause(Graphics2D g, int w, int h) {
+        g.setColor(new Color(0, 0, 0, 190));
+        g.fillRect(0, 0, w, h);
+
+        double scale = Math.min(w / 768.0, h / 576.0);
+        int fontSize = Math.max(1, (int) Math.round(34 * scale));
+        g.setFont(getButtonFont(fontSize));
+        g.setColor(new Color(235, 220, 220));
+        drawCentered(g, screen == SETTINGS ? "SETTINGS" : "PAUSED",
+                w / 2, Math.round(h * 0.31f));
+        drawListButtons(g, screen == SETTINGS ? getSettingsItems() : pauseItems, w, h);
+    }
+
     private String updateMain(KeyHandler keys) {
         moveSelection(keys, mainItems.length);
         return keys.confirmPressed ? activateSelection() : "";
@@ -184,7 +209,7 @@ public class MainMenu {
             activateSelection();
         }
         if (keys.backPressed) {
-            goBackToMain(2);
+            returnFromSettings();
         }
     }
 
@@ -194,9 +219,31 @@ public class MainMenu {
         }
     }
 
+    private String updatePause(KeyHandler keys) {
+        moveSelection(keys, pauseItems.length);
+        if (keys.backPressed) {
+            return "resume";
+        }
+        return keys.confirmPressed ? activateSelection() : "";
+    }
+
     private void goBackToMain(int itemToSelect) {
         screen = MAIN;
         selected = itemToSelect;
+        clearHover();
+    }
+
+    private void openSettings(int returnScreen) {
+        settingsReturnScreen = returnScreen;
+        settingsReturnSelection = selected;
+        screen = SETTINGS;
+        selected = 0;
+        clearHover();
+    }
+
+    private void returnFromSettings() {
+        screen = settingsReturnScreen;
+        selected = settingsReturnSelection;
         clearHover();
     }
 
@@ -209,9 +256,7 @@ public class MainMenu {
             } else if (selected == 1) {
                 return "load";
             } else if (selected == 2) {
-                screen = SETTINGS;
-                selected = 0;
-                clearHover();
+                openSettings(MAIN);
             } else if (selected == 3) {
                 screen = CREDITS;
                 selected = 0;
@@ -230,7 +275,15 @@ public class MainMenu {
             if (selected == 0) {
                 darknessOn = !darknessOn;
             } else {
-                goBackToMain(2);
+                returnFromSettings();
+            }
+        } else if (screen == PAUSE) {
+            if (selected == 0) {
+                return "resume";
+            } else if (selected == 1) {
+                openSettings(PAUSE);
+            } else {
+                return "pause_quit";
             }
         } else {
             goBackToMain(3);
@@ -252,6 +305,9 @@ public class MainMenu {
         }
         if (screen == SETTINGS) {
             return getSettingsItems();
+        }
+        if (screen == PAUSE) {
+            return pauseItems;
         }
         return new String[0];
     }
@@ -552,16 +608,23 @@ public class MainMenu {
 
     private Rectangle[] getListButtonBounds(String[] labels, int w, int h) {
         double scale = Math.min(w / 768.0, h / 576.0);
-        int centerX = Math.round(w * (535f / 768));
-        centerX = Math.max(135, Math.min(w - 135, centerX));
+        boolean centered = screen == PAUSE
+                || screen == SETTINGS && settingsReturnScreen == PAUSE;
+        int centerX = centered ? w / 2 : Math.round(w * (535f / 768));
+        if (!centered) {
+            centerX = Math.max(135, Math.min(w - 135, centerX));
+        }
         int spacing = Math.min((int) Math.round(58 * scale),
                 Math.max((int) Math.round(36 * scale),
                         (h - (int) Math.round(340 * scale)) / Math.max(1, labels.length - 1)));
         int width = Math.max(1, (int) Math.round(270 * scale));
         int height = Math.max(1, (int) Math.round(46 * scale));
+        int firstCenterY = centered
+                ? h / 2 - (labels.length - 1) * spacing / 2
+                : Math.round(h * (280f / 576));
         Rectangle[] buttons = new Rectangle[labels.length];
         for (int i = 0; i < labels.length; i++) {
-            int centerY = Math.round(h * (280f / 576)) + i * spacing;
+            int centerY = firstCenterY + i * spacing;
             buttons[i] = new Rectangle(centerX - width / 2, centerY - height / 2, width, height);
         }
         return buttons;

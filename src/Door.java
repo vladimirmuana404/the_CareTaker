@@ -54,6 +54,14 @@ public class Door extends GameObject {
     public void lock() { locked = true; }       // Phase 3: doors can need a key
     public void unlock() { locked = false; }
 
+    public int getFacingTowardDoor() {
+        if (direction == NORTH) return Player.UP;
+        if (direction == SOUTH) return Player.DOWN;
+        if (direction == WEST) return Player.LEFT;
+        if (direction == EAST) return Player.RIGHT;
+        throw new IllegalStateException("Unknown door direction: " + direction);
+    }
+
     // The floor tile just INSIDE the room, next to this door.
     // When you arrive from another room, you appear here.
     public int getInsideCol() {

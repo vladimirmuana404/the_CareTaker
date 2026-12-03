@@ -85,7 +85,7 @@ public class House {
             r.addDecor("rug.png", 3, 3, 3, 2);
             r.addFlashlight(6, 6);
             r.addBaseballBat(4, 6);
-            r.addSolid("bed_purple.png", 1, 1, 2, 3, "A neatly made bed with purple sheets.");
+            r.addHideable("bed_purple.png", 1, 1, 2, 3, "A neatly made bed with purple sheets.");
             r.addSolid("nightstand.png", 3, 1, 1, 1, "A nightstand with a warm lamp.");
             r.addKeyHiddenIn("wardrobe.png", 7, 1, 2, 1, "An old wardrobe.",
                     "bedroom1_living", "the wardrobe", true);
@@ -120,7 +120,7 @@ public class House {
             r.addDecor("rug.png", 4, 5, 3, 2);
             r.addSolid("desk.png", 1, 1, 2, 1, "A desk with scratched initials.");
             r.addSolid("bookshelf.png", 4, 1, 2, 1, "Dusty old books.");
-            r.addSolid("bed.png", 8, 1, 2, 3, "A bed with blue sheets.");
+            r.addHideable("bed.png", 8, 1, 2, 3, "A bed with blue sheets.");
             r.addSolid("nightstand.png", 10, 1, 1, 1, "A nightstand with a lamp.");
             r.addSolid("plant.png", 10, 7, 1, 1, "A potted plant.");
             r.addScratchedPaper(5, 6, "TRIANGLE", 4);

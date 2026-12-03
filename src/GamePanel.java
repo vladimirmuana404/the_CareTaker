@@ -18,6 +18,7 @@ import java.awt.geom.Arc2D;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Properties;
@@ -39,6 +40,7 @@ public class GamePanel extends JPanel implements ActionListener {
     private Player player = new Player(keys);
     private static final int MENU = 0;
     private static final int PLAYING = 1;
+    private static final int PAUSED = 2;
     private int state = MENU;
     private MainMenu menu = new MainMenu();
     private final BackgroundMusic menuMusic =
@@ -48,6 +50,8 @@ public class GamePanel extends JPanel implements ActionListener {
     private final BackgroundMusic chaseMusic =
             new BackgroundMusic("assets/sounds/bgm3.mp3", "chase-bgm");
     private final HoverSound menuHoverSound = new HoverSound();
+    private final HoverSound menuClickSound =
+            new HoverSound("assets/sounds/cursor_click_bgm.wav");
     private boolean chaseMusicActive;
 
     private House house = new House();
@@ -64,6 +68,11 @@ public class GamePanel extends JPanel implements ActionListener {
     private int hideReturnFacing;
     private long hideSearchUntilNanos;
     private static final long HIDE_SEARCH_DURATION_NANOS = 5_000_000_000L;
+    private static final long CARETAKER_ROOM_ROAM_DURATION_NANOS = 5_000_000_000L;
+    private String caretakerRoamDestination;
+    private long caretakerRoamUntilNanos;
+    private final ArrayList<String> caretakerRoamDestinations = new ArrayList<String>();
+    private int caretakerRoamDestinationIndex;
 
     // DATA STRUCTURE: ArrayList of GameObject. It holds the furniture, doors,
     // Caretaker and player of the CURRENT room, so ONE loop can update and draw
@@ -95,6 +104,7 @@ public class GamePanel extends JPanel implements ActionListener {
         caretakerRoomKey = caretakerHome.getKey();
         playerHidden = false;
         hideSearchUntilNanos = 0;
+        resetCaretakerRoaming();
         playerCaught = false;
         hidingSpot = null;
         player.setGender(gender);
@@ -139,8 +149,44 @@ public class GamePanel extends JPanel implements ActionListener {
         updateMenuCursor();
     }
 
+    private void pauseGame() {
+        saveGame();
+        state = PAUSED;
+        menu.showPauseMenu();
+        menuMusic.stop();
+        gameplayMusic.stop();
+        chaseMusic.stop();
+        chaseMusicActive = false;
+        clearGameplayInputs();
+        keys.menuUp = false;
+        keys.menuDown = false;
+        keys.confirmPressed = false;
+        keys.backPressed = false;
+        updateMenuCursor();
+    }
+
+    private void clearGameplayInputs() {
+        keys.up = false;
+        keys.down = false;
+        keys.left = false;
+        keys.right = false;
+        keys.run = false;
+        keys.interactPressed = false;
+        keys.lightPressed = false;
+        keys.hidePressed = false;
+        keys.inventorySlotPressed = -1;
+    }
+
+    private void resumeGame() {
+        state = PLAYING;
+        keys.backPressed = false;
+        updateChaseMusic();
+        saveGame();
+        updateMenuCursor();
+    }
+
     public void saveGame() {
-        if (state != PLAYING) {
+        if (state != PLAYING && state != PAUSED) {
             return;
         }
 
@@ -396,6 +442,7 @@ public class GamePanel extends JPanel implements ActionListener {
                 facing, x, y, flashlightOn);
         playerHidden = restoredHidden;
         hideSearchUntilNanos = 0;
+        resetCaretakerRoaming();
         hidingSpot = null;
         if (restoredHidden) {
             int hidingIndex = parseInt(data, "player.hiddenSpotIndex", 0,
@@ -484,7 +531,7 @@ public class GamePanel extends JPanel implements ActionListener {
             }
 
             public void mouseExited(MouseEvent e) {
-                if (state == MENU
+                if ((state == MENU || state == PAUSED)
                         && menu.updateMousePosition(-1, -1, viewportWidth, viewportHeight)) {
                     repaint();
                 }
@@ -509,6 +556,7 @@ public class GamePanel extends JPanel implements ActionListener {
         gameplayMusic.stop();
         chaseMusic.stop();
         menuHoverSound.close();
+        menuClickSound.close();
         chaseMusicActive = false;
     }
 
@@ -594,7 +642,7 @@ public class GamePanel extends JPanel implements ActionListener {
     }
 
     private void updateMenuMouse(MouseEvent e) {
-        if (state != MENU) {
+        if (state != MENU && state != PAUSED) {
             updateMenuCursor();
             return;
         }
@@ -620,7 +668,8 @@ public class GamePanel extends JPanel implements ActionListener {
     }
 
     private void handleMenuMouseClick(MouseEvent e) {
-        if (state != MENU || e.getButton() != MouseEvent.BUTTON1) {
+        if ((state != MENU && state != PAUSED)
+                || e.getButton() != MouseEvent.BUTTON1) {
             return;
         }
         requestFocusInWindow();
@@ -630,15 +679,24 @@ public class GamePanel extends JPanel implements ActionListener {
         }
         int menuWidth = (int) Math.ceil(getWidth() / scale);
         int menuHeight = (int) Math.ceil(getHeight() / scale);
-        String action = menu.handleMouseClick((int) (e.getX() / scale),
-                (int) (e.getY() / scale), menuWidth, menuHeight);
-        handleMenuAction(action);
+        int menuX = (int) (e.getX() / scale);
+        int menuY = (int) (e.getY() / scale);
+        menu.updateMousePosition(menuX, menuY, menuWidth, menuHeight);
+        if (menu.isMouseOverButton()) {
+            menuClickSound.play();
+        }
+        String action = menu.handleMouseClick(menuX, menuY, menuWidth, menuHeight);
+        if (state == PAUSED) {
+            handlePauseAction(action);
+        } else {
+            handleMenuAction(action);
+        }
         updateMenuCursor();
         repaint();
     }
 
     private void updateMenuCursor() {
-        Cursor desired = state == MENU && menu.isMouseOverButton()
+        Cursor desired = (state == MENU || state == PAUSED) && menu.isMouseOverButton()
                 ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
                 : Cursor.getDefaultCursor();
         if (!desired.equals(getCursor())) {
@@ -653,14 +711,27 @@ public class GamePanel extends JPanel implements ActionListener {
             return;
         }
 
+        if (state == PAUSED) {
+            handlePauseAction(menu.update(keys));
+            darknessOn = menu.isDarknessOn();
+            clearGameplayInputs();
+            return;
+        }
+
+        if (keys.backPressed) {
+            keys.backPressed = false;
+            if (gameFinished) {
+                goToMenu();
+            } else {
+                pauseGame();
+            }
+            return;
+        }
+
         if (puzzleDialogOpen) {
             return;
         }
 
-        if (keys.backPressed) { // ESC while playing = back to the menu
-            goToMenu();
-            return;
-        }
         keys.menuUp = false;
         keys.menuDown = false;
         keys.confirmPressed = false;
@@ -792,6 +863,15 @@ public class GamePanel extends JPanel implements ActionListener {
         updateMenuCursor();
     }
 
+    private void handlePauseAction(String action) {
+        darknessOn = menu.isDarknessOn();
+        if (action.equals("resume")) {
+            resumeGame();
+        } else if (action.equals("pause_quit")) {
+            goToMenu();
+        }
+    }
+
     private void startHiding() {
         Rectangle reach = new Rectangle(player.getX() - 28, player.getY() - 28,
                 player.getWidth() + 56, player.getHeight() + 56);
@@ -825,11 +905,13 @@ public class GamePanel extends JPanel implements ActionListener {
         player.setFacingDirection(Player.DOWN);
         playerHidden = true;
         hideSearchUntilNanos = 0;
+        resetCaretakerRoaming();
     }
 
     private void stopHiding() {
         playerHidden = false;
         hideSearchUntilNanos = 0;
+        resetCaretakerRoaming();
         hidingSpot = null;
         player.setX(hideReturnX);
         player.setY(hideReturnY);
@@ -844,9 +926,21 @@ public class GamePanel extends JPanel implements ActionListener {
         long now = System.nanoTime();
         boolean searchingHidingRoom = playerHidden
                 && (hideSearchUntilNanos == 0 || now < hideSearchUntilNanos);
-        String destination = playerHidden
-                ? (searchingHidingRoom ? currentKey : House.CARETAKER_HOME_ROOM)
-                : currentKey;
+        String destination = currentKey;
+        if (playerHidden && !searchingHidingRoom) {
+            if (caretakerRoamDestination == null) {
+                caretakerRoamDestination = chooseCaretakerRoamDestination();
+            }
+            if (caretakerRoomKey.equals(caretakerRoamDestination)) {
+                if (caretakerRoamUntilNanos == 0) {
+                    caretakerRoamUntilNanos = now + CARETAKER_ROOM_ROAM_DURATION_NANOS;
+                } else if (now >= caretakerRoamUntilNanos) {
+                    caretakerRoamDestination = chooseCaretakerRoamDestination();
+                    caretakerRoamUntilNanos = 0;
+                }
+            }
+            destination = caretakerRoamDestination;
+        }
         if (caretakerRoomKey.equals(destination)) {
             Room caretakerRoom = house.getRoom(caretakerRoomKey);
             if (playerHidden) {
@@ -854,12 +948,12 @@ public class GamePanel extends JPanel implements ActionListener {
                     if (hideSearchUntilNanos == 0) {
                         hideSearchUntilNanos = now + HIDE_SEARCH_DURATION_NANOS;
                     }
-                    caretaker.roam(caretakerRoom.getMap(), caretakerRoom.getFurniture());
                 } else {
-                    caretaker.setChaseTarget((Player) null, caretakerRoom.getMap(),
-                            caretakerRoom.getFurniture());
-                    caretaker.update();
+                    if (caretakerRoamUntilNanos == 0) {
+                        caretakerRoamUntilNanos = now + CARETAKER_ROOM_ROAM_DURATION_NANOS;
+                    }
                 }
+                caretaker.roam(caretakerRoom.getMap(), caretakerRoom.getFurniture());
             } else {
                 caretaker.setChaseTarget(player, caretakerRoom.getMap(),
                         caretakerRoom.getFurniture());
@@ -868,7 +962,10 @@ public class GamePanel extends JPanel implements ActionListener {
             return;
         }
 
-        String nextRoomKey = getNextRoomOnRoute(caretakerRoomKey, destination);
+        String nextRoomKey = getNextRoomOnRoute(caretakerRoomKey, destination, playerHidden);
+        if (nextRoomKey == null && !playerHidden) {
+            nextRoomKey = getNextRoomOnRoute(caretakerRoomKey, destination, true);
+        }
         if (nextRoomKey == null) {
             return;
         }
@@ -904,7 +1001,29 @@ public class GamePanel extends JPanel implements ActionListener {
         }
     }
 
-    private String getNextRoomOnRoute(String start, String destination) {
+    private String chooseCaretakerRoamDestination() {
+        if (caretakerRoamDestinationIndex >= caretakerRoamDestinations.size()) {
+            caretakerRoamDestinations.clear();
+            Collections.addAll(caretakerRoamDestinations, House.getRoomKeys());
+            Collections.shuffle(caretakerRoamDestinations);
+            if (caretakerRoamDestinations.size() > 1
+                    && caretakerRoamDestinations.get(0).equals(caretakerRoomKey)) {
+                Collections.swap(caretakerRoamDestinations, 0, 1);
+            }
+            caretakerRoamDestinationIndex = 0;
+        }
+        return caretakerRoamDestinations.get(caretakerRoamDestinationIndex++);
+    }
+
+    private void resetCaretakerRoaming() {
+        caretakerRoamDestination = null;
+        caretakerRoamUntilNanos = 0;
+        caretakerRoamDestinations.clear();
+        caretakerRoamDestinationIndex = 0;
+    }
+
+    private String getNextRoomOnRoute(String start, String destination,
+                                      boolean roamThroughoutHouse) {
         ArrayList<String> queue = new ArrayList<String>();
         HashMap<String, String> previous = new HashMap<String, String>();
         queue.add(start);
@@ -917,7 +1036,9 @@ public class GamePanel extends JPanel implements ActionListener {
             Room currentRoom = house.getRoom(roomKey);
             for (Door door : currentRoom.getDoors()) {
                 String neighbor = door.getTargetRoom();
-                if (door.isExit() || door.isLocked() || !visitedRooms.contains(neighbor)
+                if (door.isExit()
+                        || (!roamThroughoutHouse
+                                && (door.isLocked() || !visitedRooms.contains(neighbor)))
                         || previous.containsKey(neighbor)) {
                     continue;
                 }
@@ -1077,6 +1198,7 @@ public class GamePanel extends JPanel implements ActionListener {
             if (selected == null) {
                 player.showMessage("Select a key from your inventory first.");
             } else if (selected.isDoorKey() && selected.getDoorId().equals(d.getDoorId())) {
+                player.playKeyPoint(d.getFacingTowardDoor());
                 house.unlockDoor(d.getDoorId());
                 player.consumeDoorKey(d.getDoorId());
                 player.showMessage("You unlocked the door with the selected key.");
@@ -1113,6 +1235,7 @@ public class GamePanel extends JPanel implements ActionListener {
         if (selected == null) {
             player.showMessage("Select the baseball bat to hit the caretaker.");
         } else if (selected.isBaseballBat()) {
+            player.playBatSwing();
             caretaker.stun();
             player.showMessage("The caretaker is stunned for "
                     + Caretaker.STUN_DURATION_SECONDS + " seconds.");
@@ -1222,6 +1345,9 @@ public class GamePanel extends JPanel implements ActionListener {
             drawCaught(g2);
         } else if (gameFinished) {
             drawFinished(g2);
+        }
+        if (state == PAUSED) {
+            menu.drawPause(g2, viewportWidth, viewportHeight);
         }
         g2.dispose();
     }
