@@ -5,6 +5,7 @@ import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.AlphaComposite;
 import java.awt.RadialGradientPaint;
+import java.awt.Rectangle;
 import java.awt.geom.Point2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
@@ -22,6 +23,9 @@ public class MainMenu {
     private int selected = 0;      // which item the arrow is on
     private int hovered = -1;
     private boolean creditsBackHovered;
+    private final double[] hoverProgress = new double[5];
+    private double creditsBackHoverProgress;
+    private long lastHoverAnimationNanos = System.nanoTime();
 
     // DATA STRUCTURE: arrays of text, one entry per menu item.
     private String[] mainItems = { "NEW GAME", "LOAD GAME", "SETTINGS", "CREDITS", "QUIT" };
@@ -46,8 +50,11 @@ public class MainMenu {
     // ASSET LINK: assets/images/menu/menu_bg.png and title.png
     private Image background;
     private Image title;
+    private Font buttonFont;
     private Image malePreview;
     private Image femalePreview;
+    private Rectangle malePreviewBounds;
+    private Rectangle femalePreviewBounds;
     private BufferedImage glowMask;
     private BufferedImage glowLayer;
     private BufferedImage backgroundLayer;
@@ -59,8 +66,12 @@ public class MainMenu {
     public MainMenu() {
         background = AssetLoader.load("images/menu/menu_bg.png");
         title = AssetLoader.load("images/menu/title.png");
-        malePreview = AssetLoader.load("images/player/male/player_down.png");
-        femalePreview = AssetLoader.load("images/player/female/player_down.png");
+        buttonFont = AssetLoader.loadFont("fonts/VT323-Regular.ttf");
+        malePreview = AssetLoader.load("images/player/male/boy_sprite_pack/idle/idle.png");
+        femalePreview = AssetLoader.load(
+                "images/player/female/girl_sprite_pack/idle/idle.png");
+        malePreviewBounds = getOpaqueBounds(malePreview);
+        femalePreviewBounds = getOpaqueBounds(femalePreview);
         glowMask = createGlowMask(background);
     }
 
@@ -84,7 +95,7 @@ public class MainMenu {
         boolean previousCreditsBackHovered = creditsBackHovered;
         if (screen == CREDITS) {
             hovered = -1;
-            creditsBackHovered = isCreditsBackAt(x, y);
+            creditsBackHovered = isCreditsBackAt(x, y, w, h);
         } else {
             creditsBackHovered = false;
             hovered = findItemAt(x, y, getVisibleItems(), w, h);
@@ -106,7 +117,7 @@ public class MainMenu {
 
     public String handleMouseClick(int x, int y, int w, int h) {
         if (screen == CREDITS) {
-            if (isCreditsBackAt(x, y)) {
+            if (isCreditsBackAt(x, y, w, h)) {
                 goBackToMain(3);
             }
             return "";
@@ -246,22 +257,36 @@ public class MainMenu {
     }
 
     private int findItemAt(int x, int y, String[] labels, int w, int h) {
-        int centerX = Math.round(w * (535f / 768));
-        centerX = Math.max(135, Math.min(w - 135, centerX));
-        int spacing = Math.min(58, Math.max(36, (h - 340) / Math.max(1, labels.length - 1)));
-        int left = centerX - 135;
-        for (int i = 0; i < labels.length; i++) {
-            int centerY = Math.round(h * (280f / 576)) + i * spacing;
-            if (x >= left && x < left + 270 && y >= centerY - 23 && y < centerY + 23) {
+        if (screen == GENDER) {
+            Rectangle[] buttons = getGenderButtonBounds(w, h);
+            for (int i = 0; i < buttons.length; i++) {
+                if (buttons[i].contains(x, y)) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+        if (screen == MAIN) {
+            Rectangle[] bounds = getMainMenuBounds(w, h);
+            for (int i = 1; i < bounds.length; i++) {
+                if (bounds[i].contains(x, y)) {
+                    return i - 1;
+                }
+            }
+            return -1;
+        }
+
+        Rectangle[] buttons = getListButtonBounds(labels, w, h);
+        for (int i = 0; i < buttons.length; i++) {
+            if (buttons[i].contains(x, y)) {
                 return i;
             }
         }
         return -1;
     }
 
-    private boolean isCreditsBackAt(int x, int y) {
-        int baseline = 320 + creditLines.length * 26 + 20;
-        return x >= 380 && x <= 580 && y >= baseline - 22 && y <= baseline + 4;
+    private boolean isCreditsBackAt(int x, int y, int w, int h) {
+        return getCreditsBackBounds(w, h).contains(x, y);
     }
 
     private String[] getSettingsItems() {
@@ -272,29 +297,32 @@ public class MainMenu {
     // ---------------------------------------------------------------- drawing
 
     public void draw(Graphics2D g, int w, int h) {
+        updateHoverAnimations();
         prepareBackgroundLayers(w, h);
         g.drawImage(backgroundLayer, 0, 0, null);
         drawGlow(g, w, h);
         g.drawImage(vignetteLayer, 0, 0, null);
         if (screen == MAIN) {
-            drawTitle(g, w, h);   // 4. THE CARETAKER
+            drawTitle(g, w, h);
         } else if (screen == GENDER) {
-            g.setFont(new Font("Monospaced", Font.BOLD, 24));
+            double scale = Math.min(w / 1152.0, h / 547.0);
+            int headingFontSize = Math.max(12, (int) Math.round(24 * scale));
+            Rectangle[] buttons = getGenderButtonBounds(w, h);
             g.setColor(new Color(235, 220, 220));
-            drawCentered(g, "CHOOSE YOUR CHARACTER", Math.round(w * (535f / 768)),
-                    Math.round(h * (241f / 576)));
+            g.setFont(getButtonFont(headingFontSize));
+            drawCentered(g, "CHOOSE YOUR CHARACTER", getRightContentCenterX(w),
+                    buttons[0].y - Math.max(1, (int) Math.round(18 * scale)));
         }
 
         // 5. the list on the right
         if (screen == MAIN) {
-            drawItems(g, mainItems, w, h);
+            drawMainMenuItems(g, w, h);
         } else if (screen == GENDER) {
-            drawItems(g, genderItems, w, h);
             drawGenderPreviews(g, w, h);
         } else if (screen == SETTINGS) {
-            drawItems(g, getSettingsItems(), w, h);
+            drawListButtons(g, getSettingsItems(), w, h);
         } else {
-            drawCredits(g);
+            drawCredits(g, w, h);
         }
 
         // 6. red corner decorations and the hint at the bottom
@@ -411,141 +439,424 @@ public class MainMenu {
     }
 
     private void drawTitle(Graphics2D g, int w, int h) {
-        int centerX = Math.round(w * (535f / 768));
-        centerX = Math.max(16, Math.min(w - 16, centerX));
-        int maxWidth = Math.min(340, 2 * Math.min(centerX - 16, w - 16 - centerX));
-        int bottom = Math.round(h * (241f / 576));
-        int maxHeight = Math.min(220, bottom - 20);
-        if (maxWidth <= 0 || maxHeight <= 0) {
+        Rectangle titleBounds = getMainMenuBounds(w, h)[0];
+        if (titleBounds.width <= 0 || titleBounds.height <= 0) {
             return;
         }
 
         if (title != null && title.getWidth(null) > 0 && title.getHeight(null) > 0) {
-            int picW = title.getWidth(null);
-            int picH = title.getHeight(null);
-            double scale = Math.min((double) maxWidth / picW, (double) maxHeight / picH);
-            int titleWidth = (int) (picW * scale);
-            int titleHeight = (int) (picH * scale);
-
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-            g.drawImage(title, centerX - titleWidth / 2, bottom - titleHeight,
-                    titleWidth, titleHeight, null);
+            g.drawImage(title, titleBounds.x, titleBounds.y,
+                    titleBounds.width, titleBounds.height, null);
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
         } else {
             g.setColor(new Color(220, 44, 52));
-            int titleFontSize = 44;
+            int titleFontSize = Math.max(1, titleBounds.height * 44 / 130);
             Font titleFont = new Font("Serif", Font.BOLD | Font.ITALIC, titleFontSize);
-            Font subtitleFont = new Font("Serif", Font.BOLD | Font.ITALIC, 26);
+            Font subtitleFont = new Font("Serif", Font.BOLD | Font.ITALIC,
+                    Math.max(1, titleFontSize * 26 / 44));
             FontMetrics titleMetrics = g.getFontMetrics(titleFont);
             FontMetrics subtitleMetrics = g.getFontMetrics(subtitleFont);
             while (titleFontSize > 1
-                    && (titleMetrics.stringWidth("CARETAKER") > maxWidth
-                            || titleMetrics.getHeight() + subtitleMetrics.getHeight() + 6 > maxHeight)) {
+                    && (titleMetrics.stringWidth("CARETAKER") > titleBounds.width
+                            || titleMetrics.getHeight() + subtitleMetrics.getHeight() + 6 > titleBounds.height)) {
                 titleFontSize--;
                 titleFont = new Font("Serif", Font.BOLD | Font.ITALIC, titleFontSize);
                 subtitleFont = new Font("Serif", Font.BOLD | Font.ITALIC, Math.max(1, titleFontSize * 26 / 44));
                 titleMetrics = g.getFontMetrics(titleFont);
                 subtitleMetrics = g.getFontMetrics(subtitleFont);
             }
-            if (titleMetrics.stringWidth("CARETAKER") > maxWidth
-                    || titleMetrics.getHeight() + subtitleMetrics.getHeight() + 6 > maxHeight) {
+            if (titleMetrics.stringWidth("CARETAKER") > titleBounds.width
+                    || titleMetrics.getHeight() + subtitleMetrics.getHeight() + 6 > titleBounds.height) {
                 return;
             }
             g.setFont(titleFont);
-            g.drawString("CARETAKER", centerX - titleMetrics.stringWidth("CARETAKER") / 2, bottom - 4);
+            int centerX = titleBounds.x + titleBounds.width / 2;
+            int bottom = titleBounds.y + titleBounds.height;
+            g.drawString("CARETAKER", centerX - titleMetrics.stringWidth("CARETAKER") / 2,
+                    bottom - subtitleMetrics.getHeight() - 3);
             g.setFont(subtitleFont);
             drawCentered(g, "THE", centerX, bottom - titleMetrics.getHeight() - 6);
         }
     }
 
-    // Draws the list of choices. The selected one gets a red box and an arrow.
-    private void drawItems(Graphics2D g, String[] labels, int w, int h) {
-        g.setFont(new Font("Monospaced", Font.BOLD, 26));
+    private Rectangle[] getMainMenuBounds(int w, int h) {
+        double scale = Math.min(w / 768.0, h / 576.0);
+        int centerX = w * 7 / 10;
+        int margin = Math.max(1, (int) Math.round(16 * scale));
+        int buttonWidth = Math.min((int) Math.round(270 * scale),
+                Math.max(1, w / 2 - margin * 2));
+        int buttonHeight = Math.max(1, (int) Math.round(46 * scale));
+        int buttonGap = Math.max(1, (int) Math.round(12 * scale));
+        int buttonsHeight = mainItems.length * buttonHeight
+                + (mainItems.length - 1) * buttonGap;
+        int groupGap = Math.max(1, (int) Math.round(18 * scale));
+        int maxTitleHeight = Math.min((int) Math.round(220 * scale),
+                Math.max(1, h - buttonsHeight - groupGap - margin * 2));
+        int maxTitleWidth = Math.min((int) Math.round(340 * scale),
+                Math.max(1, w / 2 - margin * 2));
+        int titleWidth = maxTitleWidth;
+        int titleHeight = maxTitleHeight;
+        if (title != null && title.getWidth(null) > 0 && title.getHeight(null) > 0) {
+            double titleScale = Math.min((double) maxTitleWidth / title.getWidth(null),
+                    (double) maxTitleHeight / title.getHeight(null));
+            titleWidth = Math.max(1, (int) Math.round(title.getWidth(null) * titleScale));
+            titleHeight = Math.max(1, (int) Math.round(title.getHeight(null) * titleScale));
+        } else {
+            titleHeight = Math.min(maxTitleHeight, (int) Math.round(130 * scale));
+        }
+        int groupHeight = titleHeight + groupGap + buttonsHeight;
+        int groupTop = (h - groupHeight) / 2;
+        Rectangle[] bounds = new Rectangle[mainItems.length + 1];
+        bounds[0] = new Rectangle(centerX - titleWidth / 2, groupTop, titleWidth, titleHeight);
+        int buttonX = centerX - buttonWidth / 2;
+        int firstButtonY = groupTop + titleHeight + groupGap;
+        for (int i = 0; i < mainItems.length; i++) {
+            bounds[i + 1] = new Rectangle(buttonX,
+                    firstButtonY + i * (buttonHeight + buttonGap), buttonWidth, buttonHeight);
+        }
+        return bounds;
+    }
+
+    private void drawMainMenuItems(Graphics2D g, int w, int h) {
+        Rectangle[] buttons = getMainMenuBounds(w, h);
+        double scale = Math.min(w / 768.0, h / 576.0);
+        int fontSize = Math.max(1, (int) Math.round(22 * scale));
+        int glow = Math.max(1, (int) Math.round(3 * scale));
+        double pulse = 0.5 + 0.5 * Math.sin(System.currentTimeMillis() / 120.0);
+        g.setFont(getButtonFont(fontSize));
+        FontMetrics metrics = g.getFontMetrics();
+        for (int i = 0; i < mainItems.length; i++) {
+            Rectangle button = buttons[i + 1];
+            Graphics2D buttonGraphics = (Graphics2D) g.create();
+            buttonGraphics.translate(0, getHoverOffset(i, scale));
+            buttonGraphics.setColor(new Color(20, 10, 14, 220));
+            buttonGraphics.fillRect(button.x, button.y, button.width, button.height);
+            buttonGraphics.setColor(new Color(105, 85, 95));
+            buttonGraphics.drawRect(button.x, button.y, button.width - 1, button.height - 1);
+            if (i == hovered) {
+                buttonGraphics.setColor(new Color(255, 40, 50, 90 + (int) (pulse * 100)));
+                buttonGraphics.drawRect(button.x - glow, button.y - glow,
+                        button.width - 1 + 2 * glow, button.height - 1 + 2 * glow);
+                buttonGraphics.setColor(new Color(230, 50, 60));
+                buttonGraphics.drawRect(button.x, button.y, button.width - 1, button.height - 1);
+            }
+            buttonGraphics.setColor(i == hovered
+                    ? new Color(255, 130, 130) : new Color(235, 220, 220));
+            buttonGraphics.drawString(mainItems[i],
+                    button.x + (button.width - metrics.stringWidth(mainItems[i])) / 2,
+                    button.y + (button.height - metrics.getHeight()) / 2 + metrics.getAscent());
+            buttonGraphics.dispose();
+        }
+    }
+
+    private Rectangle[] getListButtonBounds(String[] labels, int w, int h) {
+        double scale = Math.min(w / 768.0, h / 576.0);
         int centerX = Math.round(w * (535f / 768));
         centerX = Math.max(135, Math.min(w - 135, centerX));
-        int spacing = Math.min(58, Math.max(36, (h - 340) / Math.max(1, labels.length - 1)));
-        double pulse = 0.5 + 0.5 * Math.sin(System.currentTimeMillis() / 120.0);
+        int spacing = Math.min((int) Math.round(58 * scale),
+                Math.max((int) Math.round(36 * scale),
+                        (h - (int) Math.round(340 * scale)) / Math.max(1, labels.length - 1)));
+        int width = Math.max(1, (int) Math.round(270 * scale));
+        int height = Math.max(1, (int) Math.round(46 * scale));
+        Rectangle[] buttons = new Rectangle[labels.length];
         for (int i = 0; i < labels.length; i++) {
-            boolean isHovered = i == hovered;
             int centerY = Math.round(h * (280f / 576)) + i * spacing;
-            if (isHovered) {
-                centerY += (int) Math.round(Math.sin(System.currentTimeMillis() / 140.0) * 2);
+            buttons[i] = new Rectangle(centerX - width / 2, centerY - height / 2, width, height);
+        }
+        return buttons;
+    }
+
+    private void drawListButtons(Graphics2D g, String[] labels, int w, int h) {
+        Rectangle[] buttons = getListButtonBounds(labels, w, h);
+        double scale = Math.min(w / 768.0, h / 576.0);
+        int fontSize = Math.max(1, (int) Math.round(22 * scale));
+        int glow = Math.max(1, (int) Math.round(3 * scale));
+        double pulse = 0.5 + 0.5 * Math.sin(System.currentTimeMillis() / 120.0);
+        g.setFont(getButtonFont(fontSize));
+        FontMetrics metrics = g.getFontMetrics();
+        for (int i = 0; i < labels.length; i++) {
+            Rectangle button = buttons[i];
+            int offsetY = getHoverOffset(i, scale);
+            Graphics2D buttonGraphics = (Graphics2D) g.create();
+            buttonGraphics.translate(0, offsetY);
+            buttonGraphics.setColor(new Color(20, 10, 14, 220));
+            buttonGraphics.fillRect(button.x, button.y, button.width, button.height);
+            buttonGraphics.setColor(new Color(105, 85, 95));
+            buttonGraphics.drawRect(button.x, button.y, button.width - 1, button.height - 1);
+            if (hovered == i) {
+                buttonGraphics.setColor(new Color(255, 40, 50, 90 + (int) (pulse * 100)));
+                buttonGraphics.drawRect(button.x - glow, button.y - glow,
+                        button.width - 1 + 2 * glow, button.height - 1 + 2 * glow);
+                buttonGraphics.setColor(new Color(230, 50, 60));
+                buttonGraphics.drawRect(button.x, button.y, button.width - 1, button.height - 1);
             }
-            int left = centerX - 135;
-            if (i == selected) {
-                g.setColor(new Color(40, 8, 12, isHovered ? 230 : 210));
-                g.fillRect(left, centerY - 23, 270, 46);
-                if (isHovered) {
-                    g.setColor(new Color(255, 40, 50, 90 + (int) (pulse * 100)));
-                    g.drawRect(left - 3, centerY - 26, 276, 52);
-                }
-                g.setColor(new Color(230, 50, 60));
-                for (int t = 0; t < 3; t++) {                       // 3 pixel thick border
-                    g.drawRect(left + t, centerY - 23 + t, 270 - 2 * t, 46 - 2 * t);
-                }
-                int arrowOffset = isHovered ? 2 + (int) (pulse * 3) : 0;
-                int[] xs = { left + 22 + arrowOffset, left + 22 + arrowOffset,
-                        left + 38 + arrowOffset };
-                int[] ys = { centerY - 9, centerY + 9, centerY };
-                g.fillPolygon(xs, ys, 3);
-                g.setColor(isHovered ? new Color(255, 130, 130) : new Color(255, 96, 96));
-            } else {
-                g.setColor(new Color(205, 205, 215));
-            }
-            g.drawString(labels[i], left + 70, centerY + 9);
+            buttonGraphics.setColor(hovered == i
+                    ? new Color(255, 130, 130) : new Color(235, 220, 220));
+            buttonGraphics.drawString(labels[i],
+                    button.x + (button.width - metrics.stringWidth(labels[i])) / 2,
+                    button.y + (button.height - metrics.getHeight()) / 2 + metrics.getAscent());
+            buttonGraphics.dispose();
         }
     }
 
     private void drawGenderPreviews(Graphics2D g, int w, int h) {
-        int centerX = Math.round(w * (535f / 768));
-        centerX = Math.max(135, Math.min(w - 135, centerX));
-        int spacing = Math.min(58, Math.max(36, (h - 340) / (genderItems.length - 1)));
-        int centerY = Math.round(h * (280f / 576));
-        int portraitSize = 56;
-        int cardSize = 64;
-        int cardX = Math.max(8, centerX - 135 - cardSize - 12);
+        Rectangle[] buttons = getGenderButtonBounds(w, h);
+        double scale = Math.min(w / 1152.0, h / 547.0);
+        int labelFontSize = Math.max(12, (int) Math.round(18 * scale));
         Graphics2D portraitGraphics = (Graphics2D) g.create();
         portraitGraphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
                 RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
 
         Image[] portraits = { malePreview, femalePreview };
         for (int i = 0; i < portraits.length; i++) {
-            int cardY = centerY + i * spacing - cardSize / 2;
-            portraitGraphics.setColor(new Color(20, 10, 14, 220));
-            portraitGraphics.fillRect(cardX, cardY, cardSize, cardSize);
-            portraitGraphics.setColor(i == selected
-                    ? new Color(230, 50, 60)
-                    : new Color(105, 85, 95));
-            portraitGraphics.drawRect(cardX, cardY, cardSize - 1, cardSize - 1);
-            if (i == selected) {
-                portraitGraphics.drawRect(cardX + 2, cardY + 2, cardSize - 5, cardSize - 5);
-            }
+            Rectangle button = buttons[i];
+            Graphics2D buttonGraphics = (Graphics2D) portraitGraphics.create();
+            buttonGraphics.translate(0, getHoverOffset(i, scale));
+            buttonGraphics.setColor(new Color(20, 10, 14, 220));
+            buttonGraphics.fillRect(button.x, button.y, button.width, button.height);
+            drawGenderButtonOutline(buttonGraphics, button, i, scale);
 
             Image portrait = portraits[i];
-            if (portrait != null && portrait.getWidth(null) > 0 && portrait.getHeight(null) > 0) {
-                portraitGraphics.drawImage(portrait, cardX + (cardSize - portraitSize) / 2,
-                        cardY + (cardSize - portraitSize) / 2, portraitSize, portraitSize, null);
+            Rectangle bounds = i == 0 ? malePreviewBounds : femalePreviewBounds;
+            if (portrait != null && bounds != null && bounds.width > 0 && bounds.height > 0
+                    && portrait.getWidth(null) > 0 && portrait.getHeight(null) > 0) {
+                int imagePadding = Math.max(4, (int) Math.round(10 * scale));
+                int labelArea = Math.max(24, (int) Math.round(40 * scale));
+                int availableWidth = button.width - imagePadding * 2;
+                int availableHeight = button.height - labelArea - imagePadding * 2;
+                double imageScale = Math.min((double) availableWidth / bounds.width,
+                        (double) availableHeight / bounds.height);
+                int imageWidth = (int) Math.round(bounds.width * imageScale);
+                int imageHeight = (int) Math.round(bounds.height * imageScale);
+                int imageX = button.x + (button.width - imageWidth) / 2;
+                int imageY = button.y + imagePadding
+                        + (availableHeight - imageHeight) / 2;
+                buttonGraphics.drawImage(portrait,
+                        imageX, imageY, imageX + imageWidth, imageY + imageHeight,
+                        bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height, null);
             }
+            buttonGraphics.setFont(getButtonFont(labelFontSize));
+            buttonGraphics.setColor(i == hovered
+                    ? new Color(255, 130, 130) : new Color(235, 220, 220));
+            FontMetrics metrics = buttonGraphics.getFontMetrics();
+            buttonGraphics.drawString(genderItems[i],
+                    button.x + (button.width - metrics.stringWidth(genderItems[i])) / 2,
+                    button.y + button.height - Math.max(10, (int) Math.round(13 * scale)));
+            buttonGraphics.dispose();
         }
+
+        Rectangle backButton = buttons[2];
+        Graphics2D backGraphics = (Graphics2D) portraitGraphics.create();
+        backGraphics.translate(0, getHoverOffset(2, scale));
+        backGraphics.setColor(new Color(20, 10, 14, 220));
+        backGraphics.fillRect(backButton.x, backButton.y, backButton.width, backButton.height);
+        drawGenderButtonOutline(backGraphics, backButton, 2, scale);
+        backGraphics.setFont(getButtonFont(labelFontSize));
+        backGraphics.setColor(hovered == 2
+                ? new Color(255, 130, 130) : new Color(235, 220, 220));
+        FontMetrics backMetrics = backGraphics.getFontMetrics();
+        backGraphics.drawString(genderItems[2],
+                backButton.x + (backButton.width - backMetrics.stringWidth(genderItems[2])) / 2,
+                backButton.y + (backButton.height - backMetrics.getHeight()) / 2
+                        + backMetrics.getAscent());
+        backGraphics.dispose();
         portraitGraphics.dispose();
     }
 
-    private void drawCredits(Graphics2D g) {
-        g.setFont(new Font("Monospaced", Font.PLAIN, 14));
-        g.setColor(new Color(205, 205, 215));
-        for (int i = 0; i < creditLines.length; i++) {
-            g.drawString(creditLines[i], 392, 320 + i * 26);
+    private Rectangle[] getGenderButtonBounds(int w, int h) {
+        double scale = Math.min(w / 1152.0, h / 547.0);
+        int cardWidth = Math.max(1, (int) Math.round(154 * scale));
+        int cardHeight = Math.max(1, (int) Math.round(184 * scale));
+        int cardGap = Math.max(0, (int) Math.round(30 * scale));
+        int backWidth = Math.max(1, (int) Math.round(192 * scale));
+        int backHeight = Math.max(1, (int) Math.round(60 * scale));
+        int centerX = getRightContentCenterX(w);
+        int cardsWidth = cardWidth * 2 + cardGap;
+        int cardX = centerX - cardsWidth / 2;
+        int headingAndGap = (int) Math.round(42 * scale);
+        int groupHeight = headingAndGap + cardHeight
+                + (int) Math.round(16 * scale) + backHeight;
+        int cardY = (h - groupHeight) / 2 + headingAndGap;
+        int backX = centerX - backWidth / 2;
+        int backY = cardY + cardHeight + (int) Math.round(16 * scale);
+        return new Rectangle[] {
+                new Rectangle(cardX, cardY, cardWidth, cardHeight),
+                new Rectangle(cardX + cardWidth + cardGap, cardY, cardWidth, cardHeight),
+                new Rectangle(backX, backY, backWidth, backHeight)
+        };
+    }
+
+    private void drawGenderButtonOutline(Graphics2D g, Rectangle button, int index, double scale) {
+        g.setColor(new Color(105, 85, 95));
+        g.drawRect(button.x, button.y, button.width - 1, button.height - 1);
+
+        if (index == hovered) {
+            double pulse = 0.5 + 0.5 * Math.sin(System.currentTimeMillis() / 120.0);
+            g.setColor(new Color(255, 40, 50, 90 + (int) (pulse * 100)));
+            int glow = Math.max(1, (int) Math.round(3 * scale));
+            g.drawRect(button.x - glow, button.y - glow,
+                    button.width - 1 + 2 * glow, button.height - 1 + 2 * glow);
+            g.setColor(new Color(230, 50, 60));
+            g.drawRect(button.x, button.y, button.width - 1, button.height - 1);
         }
-        g.setFont(new Font("Monospaced", Font.BOLD, 18));
-        int baseline = 320 + creditLines.length * 26 + 20;
+    }
+
+    private Rectangle getOpaqueBounds(Image image) {
+        if (!(image instanceof BufferedImage)) {
+            return null;
+        }
+        BufferedImage bufferedImage = (BufferedImage) image;
+        int minX = bufferedImage.getWidth();
+        int minY = bufferedImage.getHeight();
+        int maxX = -1;
+        int maxY = -1;
+        for (int y = 0; y < bufferedImage.getHeight(); y++) {
+            for (int x = 0; x < bufferedImage.getWidth(); x++) {
+                if ((bufferedImage.getRGB(x, y) >>> 24) != 0) {
+                    minX = Math.min(minX, x);
+                    minY = Math.min(minY, y);
+                    maxX = Math.max(maxX, x);
+                    maxY = Math.max(maxY, y);
+                }
+            }
+        }
+        return maxX < minX || maxY < minY
+                ? null : new Rectangle(minX, minY, maxX - minX + 1, maxY - minY + 1);
+    }
+
+    private Rectangle getCreditsBackBounds(int w, int h) {
+        double scale = Math.min(w / 768.0, h / 576.0);
+        int width = Math.max(1, (int) Math.round(192 * scale));
+        int height = Math.max(1, (int) Math.round(42 * scale));
+        int centerX = getRightContentCenterX(w);
+        int y = h - (int) Math.round(100 * scale);
+        return new Rectangle(centerX - width / 2, y, width, height);
+    }
+
+    private void drawCredits(Graphics2D g, int w, int h) {
+        double scale = Math.min(w / 768.0, h / 576.0);
+        int bodyFontSize = Math.max(1, (int) Math.round(14 * scale));
+        int bylineFontSize = Math.max(bodyFontSize, (int) Math.round(15 * scale));
+        int lineGap = Math.max(2, (int) Math.round(6 * scale));
+        int centerX = getRightContentCenterX(w);
+        Rectangle backButton = getCreditsBackBounds(w, h);
+        int contentBottom = backButton.y - Math.max(8, (int) Math.round(14 * scale));
+        int contentTop = Math.max(12, (int) Math.round(16 * scale));
+        int logoTextGap = Math.max(4, (int) Math.round(12 * scale));
+        int textBlockHeight = 0;
+        int renderedLines = 0;
+        for (int i = 1; i < creditLines.length; i++) {
+            String line = creditLines[i].trim();
+            if (line.isEmpty()) {
+                continue;
+            }
+            g.setFont(getCreditFont(i, bodyFontSize, bylineFontSize));
+            textBlockHeight += g.getFontMetrics().getHeight();
+            renderedLines++;
+        }
+        textBlockHeight += Math.max(0, renderedLines - 1) * lineGap;
+        int availableLogoHeight = Math.max(1, contentBottom - contentTop
+                - textBlockHeight - logoTextGap);
+        int maxLogoWidth = Math.max(1, Math.min((int) Math.round(w * 0.48), w / 2));
+        int logoWidth = 0;
+        int logoHeight = 0;
+        if (title != null && title.getWidth(null) > 0 && title.getHeight(null) > 0) {
+            double logoScale = Math.min((double) maxLogoWidth / title.getWidth(null),
+                    (double) availableLogoHeight / title.getHeight(null));
+            logoWidth = Math.max(1, (int) Math.round(title.getWidth(null) * logoScale));
+            logoHeight = Math.max(1, (int) Math.round(title.getHeight(null) * logoScale));
+        }
+        int blockHeight = logoHeight + (logoHeight > 0 ? logoTextGap : 0) + textBlockHeight;
+        int y = contentTop + Math.max(0, contentBottom - contentTop - blockHeight) / 2;
+        if (logoHeight > 0) {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g.drawImage(title, centerX - logoWidth / 2, y, logoWidth, logoHeight, null);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            y += logoHeight + logoTextGap;
+        }
+        int drawnLines = 0;
+        for (int i = 1; i < creditLines.length; i++) {
+            String line = creditLines[i].trim();
+            if (line.isEmpty()) {
+                continue;
+            }
+            g.setFont(getCreditFont(i, bodyFontSize, bylineFontSize));
+            FontMetrics metrics = g.getFontMetrics();
+            y += metrics.getAscent();
+            g.setColor(new Color(235, 220, 220));
+            drawCentered(g, line, centerX, y);
+            drawnLines++;
+            y += metrics.getDescent() + metrics.getLeading();
+            if (drawnLines < renderedLines) {
+                y += lineGap;
+            }
+        }
+
+        int offsetY = getCreditsHoverOffset(scale);
+        Graphics2D buttonGraphics = (Graphics2D) g.create();
+        buttonGraphics.translate(0, offsetY);
+        buttonGraphics.setColor(new Color(20, 10, 14, 220));
+        buttonGraphics.fillRect(backButton.x, backButton.y, backButton.width, backButton.height);
+        buttonGraphics.setColor(new Color(105, 85, 95));
+        buttonGraphics.drawRect(backButton.x, backButton.y, backButton.width - 1, backButton.height - 1);
         if (creditsBackHovered) {
             double pulse = 0.5 + 0.5 * Math.sin(System.currentTimeMillis() / 120.0);
-            g.setColor(new Color(255, 96 + (int) (pulse * 100), 96 + (int) (pulse * 100)));
-            g.drawString("> BACK (ENTER)", 394 + (int) (pulse * 3), baseline);
-        } else {
-            g.setColor(new Color(255, 96, 96));
-            g.drawString("> BACK (ENTER)", 392, baseline);
+            int glow = Math.max(1, (int) Math.round(3 * scale));
+            buttonGraphics.setColor(new Color(255, 40, 50, 90 + (int) (pulse * 100)));
+            buttonGraphics.drawRect(backButton.x - glow, backButton.y - glow,
+                    backButton.width - 1 + 2 * glow, backButton.height - 1 + 2 * glow);
+            buttonGraphics.setColor(new Color(230, 50, 60));
+            buttonGraphics.drawRect(backButton.x, backButton.y, backButton.width - 1, backButton.height - 1);
         }
+        int fontSize = Math.max(1, (int) Math.round(18 * scale));
+        buttonGraphics.setFont(getButtonFont(fontSize));
+        FontMetrics metrics = buttonGraphics.getFontMetrics();
+        buttonGraphics.setColor(creditsBackHovered
+                ? new Color(255, 130, 130) : new Color(235, 220, 220));
+        buttonGraphics.drawString("BACK",
+                backButton.x + (backButton.width - metrics.stringWidth("BACK")) / 2,
+                backButton.y + (backButton.height - metrics.getHeight()) / 2 + metrics.getAscent());
+        buttonGraphics.dispose();
+    }
+
+    private Font getCreditFont(int lineIndex, int bodyFontSize, int bylineFontSize) {
+        if (lineIndex >= 2 && lineIndex <= 6) {
+            int fontSize = lineIndex == 2 ? bylineFontSize : bodyFontSize;
+            return getButtonFont(fontSize);
+        }
+        return new Font("Monospaced", Font.BOLD, bodyFontSize);
+    }
+
+    private int getRightContentCenterX(int w) {
+        return w * 7 / 10;
+    }
+
+    private void updateHoverAnimations() {
+        long now = System.nanoTime();
+        double elapsed = Math.min(0.1, Math.max(0, (now - lastHoverAnimationNanos) / 1_000_000_000.0));
+        lastHoverAnimationNanos = now;
+        double blend = 1.0 - Math.exp(-elapsed / 0.18);
+        for (int i = 0; i < hoverProgress.length; i++) {
+            double target = i == hovered ? 1.0 : 0.0;
+            hoverProgress[i] += (target - hoverProgress[i]) * blend;
+        }
+        double creditsTarget = creditsBackHovered ? 1.0 : 0.0;
+        creditsBackHoverProgress += (creditsTarget - creditsBackHoverProgress) * blend;
+    }
+
+    private int getHoverOffset(int index, double scale) {
+        double progress = hoverProgress[index];
+        double bob = Math.sin(System.currentTimeMillis() / 320.0) * 0.8 * progress;
+        return (int) Math.round((-2.0 * progress + bob) * scale);
+    }
+
+    private int getCreditsHoverOffset(double scale) {
+        double progress = creditsBackHoverProgress;
+        double bob = Math.sin(System.currentTimeMillis() / 320.0) * 0.8 * progress;
+        return (int) Math.round((-2.0 * progress + bob) * scale);
     }
 
     // A red corner decoration. (x, y) is the corner point,
@@ -568,6 +879,12 @@ public class MainMenu {
         g.drawString(text, centerX - fm.stringWidth(text) / 2, y);
     }
 
+    private Font getButtonFont(int size) {
+        Font base = buttonFont == null
+                ? new Font("Monospaced", Font.PLAIN, size) : buttonFont;
+        return base.deriveFont(Font.BOLD, (float) Math.max(1, size));
+    }
+
     // PLACEHOLDER background: a red doorway with a black figure in it.
     private void drawPlaceholderBackground(Graphics2D g) {
         g.setColor(new Color(24, 14, 16));
@@ -581,4 +898,3 @@ public class MainMenu {
         g.fillPolygon(xs, ys, 4);
     }
 }
-

@@ -96,39 +96,75 @@ public class Player extends GameObject {
         }
         this.gender = gender;
         loadCharacterSprites();
+        setCharacterSprite();
         setFacing(facing);
     }
 
     private void loadCharacterSprites() {
         String folder = "images/player/" + gender + "/";
-        upImage = AssetLoader.load(folder + "player_up.png");
-        downImage = AssetLoader.load(folder + "player_down.png");
-        leftImage = AssetLoader.load(folder + "player_left.png");
-        rightImage = AssetLoader.load(folder + "player_right.png");
+        if ("female".equals(gender)) {
+            folder += "girl_sprite_pack/";
+            Image idleImage = AssetLoader.load(folder + "idle/idle.png");
+            upImage = idleImage;
+            downImage = idleImage;
+            leftImage = idleImage;
+            rightImage = idleImage;
+            upWalkFrames = new Image[] {
+                    AssetLoader.load(folder + "back/back_01.png"),
+                    AssetLoader.load(folder + "back/back_02.png"),
+                    AssetLoader.load(folder + "back/back_03.png"),
+                    AssetLoader.load(folder + "back/back_04.png")
+            };
+            downWalkFrames = new Image[] {
+                    AssetLoader.load(folder + "front/front_01.png"),
+                    AssetLoader.load(folder + "front/front_02.png"),
+                    AssetLoader.load(folder + "front/front_03.png"),
+                    AssetLoader.load(folder + "front/front_04.png")
+            };
+            leftWalkFrames = new Image[] {
+                    AssetLoader.load(folder + "left/left_01.png"),
+                    AssetLoader.load(folder + "left/left_02.png"),
+                    AssetLoader.load(folder + "left/left_03.png"),
+                    AssetLoader.load(folder + "left/left_04.png")
+            };
+            rightWalkFrames = new Image[] {
+                    AssetLoader.load(folder + "right/right_01.png"),
+                    AssetLoader.load(folder + "right/right_02.png"),
+                    AssetLoader.load(folder + "right/right_03.png"),
+                    AssetLoader.load(folder + "right/right_04.png")
+            };
+            return;
+        }
+
+        folder += "boy_sprite_pack/";
+        Image idleImage = AssetLoader.load(folder + "idle/idle.png");
+        upImage = idleImage;
+        downImage = idleImage;
+        leftImage = idleImage;
+        rightImage = idleImage;
         upWalkFrames = new Image[] {
-                AssetLoader.load(folder + "Back_1.png"),
-                AssetLoader.load(folder + "Back_2.png"),
-                AssetLoader.load(folder + "Back_3.png"),
-                AssetLoader.load(folder + "Back_4.png")
+                AssetLoader.load(folder + "back/back_01.png"),
+                AssetLoader.load(folder + "back/back_02.png"),
+                AssetLoader.load(folder + "back/back_03.png"),
+                AssetLoader.load(folder + "back/back_04.png")
         };
-        downWalkFrames = "female".equals(gender)
-                ? new Image[] { downImage, downImage, downImage }
-                : new Image[] {
-                        downImage,
-                        AssetLoader.load(folder + "Front_2.png"),
-                        AssetLoader.load(folder + "Front_3.png")
-                };
+        downWalkFrames = new Image[] {
+                AssetLoader.load(folder + "front/front_01.png"),
+                AssetLoader.load(folder + "front/front_02.png"),
+                AssetLoader.load(folder + "front/front_03.png"),
+                AssetLoader.load(folder + "front/front_04.png")
+        };
         leftWalkFrames = new Image[] {
-                AssetLoader.load(folder + "Left_1.png"),
-                AssetLoader.load(folder + "Left_2.png"),
-                AssetLoader.load(folder + "Left_3.png"),
-                AssetLoader.load(folder + "Left_4.png")
+                AssetLoader.load(folder + "left/left_01.png"),
+                AssetLoader.load(folder + "left/left_02.png"),
+                AssetLoader.load(folder + "left/left_03.png"),
+                AssetLoader.load(folder + "left/left_04.png")
         };
         rightWalkFrames = new Image[] {
-                AssetLoader.load(folder + "Right_1.png"),
-                AssetLoader.load(folder + "Right_2.png"),
-                AssetLoader.load(folder + "Right_3.png"),
-                AssetLoader.load(folder + "Right_4.png")
+                AssetLoader.load(folder + "right/right_01.png"),
+                AssetLoader.load(folder + "right/right_02.png"),
+                AssetLoader.load(folder + "right/right_03.png"),
+                AssetLoader.load(folder + "right/right_04.png")
         };
     }
 

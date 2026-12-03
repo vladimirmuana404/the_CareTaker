@@ -8,6 +8,9 @@ Missing file = the game draws a colored placeholder, so you can replace images
 one at a time. To swap art: save a PNG with the SAME NAME and run again.
 Use PNG with a transparent background. Do not anti-alias or blur: crisp pixels!
 
+fonts/VT323-Regular.ttf is the locally loaded VT323 button-label font.
+Its SIL Open Font License is included as fonts/OFL.txt.
+
 FILE (inside assets/)                 NATIVE SIZE   NOTES
 images/player/male/                   male character and directional walk frames
 images/player/female/                 female character and directional walk frames

@@ -25,3 +25,4 @@ public class Main {
         panel.requestFocusInWindow();         // so the keyboard works right away
     }
 }
+
