@@ -363,7 +363,9 @@ public class Player extends GameObject {
         double nearestDistance = 99999;
 
         for (Furniture f : furniture) {
-            if (f.isSolid() && reach.intersects(f.getBounds())) {
+            if ((f.isSolid() || f.isDroppedItemAvailable()
+                    || f.hasAvailableFlashlight() || f.hasAvailableBaseballBat())
+                    && reach.intersects(f.getBounds())) {
                 double distance = Math.hypot(f.getX() + f.getWidth() / 2 - getX(),
                                              f.getY() + f.getHeight() / 2 - getY());
                 if (distance < nearestDistance) {
@@ -381,8 +383,11 @@ public class Player extends GameObject {
         double nearestDistance = Double.MAX_VALUE;
 
         for (Furniture f : furniture) {
-            if (f.isKeyTouching(bounds)) {
-                Rectangle keyBounds = f.getKeyBounds();
+            if (f.isKeyTouching(bounds)
+                    || f.isDroppedItemAvailable()
+                            && "key".equals(f.getDroppedItemType())
+                            && bounds.intersects(f.getBounds())) {
+                Rectangle keyBounds = f.isDroppedItem() ? f.getBounds() : f.getKeyBounds();
                 double distance = Math.hypot(keyBounds.getCenterX() - bounds.getCenterX(),
                                              keyBounds.getCenterY() - bounds.getCenterY());
                 if (distance < nearestDistance) {
@@ -402,7 +407,11 @@ public class Player extends GameObject {
                 showMessage("Inventory full. Free a slot to pick up the key.");
                 return;
             }
-            foundDoorKey = key.takeKeyDoorId();
+            foundDoorKey = key.isDroppedItem()
+                    ? key.takeDroppedKeyDoorId() : key.takeKeyDoorId();
+            if (key.isDroppedItem()) {
+                furniture.remove(key);
+            }
             showMessage("You picked up a key for " + foundDoorKey.replace('_', ' ') + ".");
             return;
         }
@@ -416,6 +425,9 @@ public class Player extends GameObject {
                 }
                 if (!nearest.takeFlashlight()) {
                     throw new IllegalStateException("Available flashlight could not be collected.");
+                }
+                if (nearest.isDroppedItem()) {
+                    furniture.remove(nearest);
                 }
                 hasFlashlight = true;
                 flashlightOn = true;
@@ -431,9 +443,12 @@ public class Player extends GameObject {
                 if (!nearest.takeBaseballBat()) {
                     throw new IllegalStateException("Available baseball bat could not be collected.");
                 }
+                if (nearest.isDroppedItem()) {
+                    furniture.remove(nearest);
+                }
                 int slot = inventory.size() + 1;
                 inventory.add(new InventoryItem(null, false, true));
-                showMessage("Bat added to slot " + slot + ". Select it and press E near the caretaker.");
+                showMessage("Bat added to slot " + slot + ". Select it and press E to swing.");
                 return;
             }
             if (nearest.hasKey()) {
@@ -500,6 +515,64 @@ public class Player extends GameObject {
     }
 
     public boolean hasInventorySpace() { return inventory.size() < INVENTORY_CAPACITY; }
+
+    public Furniture dropSelectedItem() {
+        InventoryItem item = getSelectedInventoryItem();
+        if (item == null) {
+            showMessage("Select an item to drop.");
+            return null;
+        }
+
+        int itemSize = item.isDoorKey() ? 24 : TileMap.TILE_SIZE;
+        Rectangle droppedBounds = getDropBounds(itemSize);
+        if (map.collidesWithWall(droppedBounds) || droppedBounds.intersects(getBounds())) {
+            showMessage("There is no room to drop the item here.");
+            return null;
+        }
+        for (Furniture itemInRoom : furniture) {
+            if (itemInRoom.isSolid() && droppedBounds.intersects(itemInRoom.getBounds())) {
+                showMessage("There is no room to drop the item here.");
+                return null;
+            }
+        }
+        for (Door door : doors) {
+            if (door.isLocked() && droppedBounds.intersects(door.getBounds())) {
+                showMessage("There is no room to drop the item here.");
+                return null;
+            }
+        }
+
+        String itemType = item.isFlashlight() ? "flashlight"
+                : item.isBaseballBat() ? "baseball_bat" : "key";
+        Furniture dropped = new Furniture(droppedBounds.x, droppedBounds.y, itemType,
+                item.isDoorKey() ? item.getDoorId() : null);
+        inventory.remove(selectedInventorySlot);
+        if (item.isFlashlight()) {
+            hasFlashlight = false;
+            flashlightOn = false;
+        }
+        showMessage("Dropped " + item.getDisplayName()
+                + ". Touch it and press E to pick it up.");
+        return dropped;
+    }
+
+    private Rectangle getDropBounds(int itemSize) {
+        int centerX = getX() + getWidth() / 2;
+        int centerY = getY() + getHeight() / 2;
+        int distance = itemSize / 2 + (facing == LEFT || facing == RIGHT
+                ? getWidth() / 2 : getHeight() / 2) + 2;
+        if (facing == UP) {
+            centerY -= distance;
+        } else if (facing == DOWN) {
+            centerY += distance;
+        } else if (facing == LEFT) {
+            centerX -= distance;
+        } else {
+            centerX += distance;
+        }
+        return new Rectangle(centerX - itemSize / 2, centerY - itemSize / 2,
+                itemSize, itemSize);
+    }
 
     public void playBatSwing() {
         startActionAnimation(ActionAnimation.BAT_SWING, facing);

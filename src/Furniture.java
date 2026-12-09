@@ -27,10 +27,14 @@ public class Furniture extends GameObject implements Interactable {
     private boolean flashlightCollected;
     private boolean baseballBatPickup;
     private boolean baseballBatCollected;
+    private String droppedItemType;
+    private String droppedDoorId;
+    private boolean droppedItemCollected;
     private String puzzleShape;
     private int puzzleNumber;
     private boolean shapeGuide;
     private boolean puzzleDiscovered;
+    private Image puzzlePaperImage;
 
     // Position and size are given in TILES, then converted to pixels.
     public Furniture(String spriteFile, int col, int row, int widthInTiles, int heightInTiles,
@@ -111,9 +115,39 @@ public class Furniture extends GameObject implements Interactable {
         this.puzzleShape = puzzleShape;
         this.puzzleNumber = puzzleNumber;
         this.shapeGuide = shapeGuide;
+        puzzlePaperImage = AssetLoader.load("images/puzzle/paper.png");
     }
 
-    public boolean isSolid() { return solid && !flashlightCollected && !baseballBatCollected; }
+    public Furniture(int x, int y, String droppedItemType, String droppedDoorId) {
+        super(x, y, "key".equals(droppedItemType) ? 24 : TileMap.TILE_SIZE,
+                "key".equals(droppedItemType) ? 24 : TileMap.TILE_SIZE);
+        if (!"flashlight".equals(droppedItemType)
+                && !"baseball_bat".equals(droppedItemType)
+                && !"key".equals(droppedItemType)
+                || "key".equals(droppedItemType) != (droppedDoorId != null)) {
+            throw new IllegalArgumentException("Invalid dropped item.");
+        }
+        this.name = droppedItemType;
+        this.solid = false;
+        this.hideable = false;
+        this.description = "";
+        this.droppedItemType = droppedItemType;
+        this.droppedDoorId = droppedDoorId;
+        String imageFile = "key".equals(droppedItemType) ? "bedroom_key.png"
+                : droppedItemType + ".png";
+        setSprite(AssetLoader.load("images/items/" + imageFile));
+        if (!"key".equals(droppedItemType)) {
+            int spriteSize = TileMap.TILE_SIZE * 2 / 3;
+            setSpriteBox(spriteSize, spriteSize,
+                    (getWidth() - spriteSize) / 2, (getHeight() - spriteSize) / 2);
+        }
+    }
+
+    public boolean isSolid() {
+        return solid && !flashlightCollected && !baseballBatCollected
+                && !flashlightPickup && !baseballBatPickup && !isPuzzleNote()
+                && !isDroppedItem();
+    }
     public boolean isHideable() { return hideable; }
     public boolean hasKey() { return keyDoorId != null; }
     public boolean hasRevealedKey() { return keyDoorId != null && keyRevealed; }
@@ -121,6 +155,12 @@ public class Furniture extends GameObject implements Interactable {
     public String getKeyDoorId() { return keyDoorId; }
     public boolean isFlashlightCollected() { return flashlightCollected; }
     public boolean isBaseballBatCollected() { return baseballBatCollected; }
+    public boolean isDroppedItem() { return droppedItemType != null; }
+    public boolean isDroppedItemAvailable() {
+        return isDroppedItem() && !droppedItemCollected;
+    }
+    public String getDroppedItemType() { return droppedItemType; }
+    public String getDroppedDoorId() { return droppedDoorId; }
     public boolean isPuzzleNote() { return shapeGuide || puzzleShape != null; }
     public boolean isShapeGuide() { return shapeGuide; }
     public boolean isScratchedPaper() { return puzzleShape != null; }
@@ -211,25 +251,43 @@ public class Furniture extends GameObject implements Interactable {
         return unlockedDoorId;
     }
 
+    public String takeDroppedKeyDoorId() {
+        if (!isDroppedItemAvailable() || !"key".equals(droppedItemType)) {
+            return null;
+        }
+        droppedItemCollected = true;
+        return droppedDoorId;
+    }
+
     public boolean takeFlashlight() {
         if (!hasAvailableFlashlight()) {
             return false;
+        }
+        if (isDroppedItem()) {
+            droppedItemCollected = true;
+            return true;
         }
         flashlightCollected = true;
         return true;
     }
 
     public boolean hasAvailableFlashlight() {
-        return flashlightPickup && !flashlightCollected;
+        return (isDroppedItemAvailable() && "flashlight".equals(droppedItemType))
+                || (flashlightPickup && !flashlightCollected);
     }
 
     public boolean hasAvailableBaseballBat() {
-        return baseballBatPickup && !baseballBatCollected;
+        return (isDroppedItemAvailable() && "baseball_bat".equals(droppedItemType))
+                || (baseballBatPickup && !baseballBatCollected);
     }
 
     public boolean takeBaseballBat() {
         if (!hasAvailableBaseballBat()) {
             return false;
+        }
+        if (isDroppedItem()) {
+            droppedItemCollected = true;
+            return true;
         }
         baseballBatCollected = true;
         return true;
@@ -253,7 +311,7 @@ public class Furniture extends GameObject implements Interactable {
             drawPuzzleNote(g);
             return;
         }
-        if (flashlightCollected || baseballBatCollected) {
+        if (flashlightCollected || baseballBatCollected || droppedItemCollected) {
             return;
         }
         if (!drawSpriteIfAvailable(g)) {
@@ -274,32 +332,41 @@ public class Furniture extends GameObject implements Interactable {
     }
 
     private void drawPuzzleNote(Graphics2D g) {
-        int x = getX() + 5;
-        int y = getY() + 5;
-        int width = getWidth() - 10;
-        int height = getHeight() - 10;
-        g.setColor(new Color(0, 0, 0, 90));
-        g.fillRect(x + 2, y + 2, width, height);
-        g.setColor(shapeGuide ? new Color(225, 214, 176) : new Color(239, 230, 202));
-        g.fillRect(x, y, width, height);
-        g.setColor(puzzleDiscovered ? new Color(80, 120, 74) : new Color(92, 72, 54));
-        g.drawRect(x, y, width, height);
+        int imageSize = 48;
+        int imageX = getX() + (getWidth() - imageSize) / 2;
+        int imageY = getY() + (getHeight() - imageSize) / 2;
+        if (puzzlePaperImage != null) {
+            g.drawImage(puzzlePaperImage, imageX, imageY, imageSize, imageSize, null);
+        } else {
+            g.setColor(new Color(0, 0, 0, 90));
+            g.fillRect(getX() + 2, getY() + 2, getWidth() - 4, getHeight() - 4);
+            g.setColor(new Color(239, 230, 202));
+            g.fillRect(getX() + 1, getY() + 1, getWidth() - 4, getHeight() - 4);
+            g.setColor(new Color(92, 72, 54));
+            g.drawRect(getX() + 1, getY() + 1, getWidth() - 4, getHeight() - 4);
+        }
+
+        int centerX = getX() + getWidth() / 2;
+        int centerY = getY() + getHeight() / 2;
         if (shapeGuide) {
             g.setColor(new Color(92, 72, 54));
-            int centerY = y + height / 2;
             for (int i = 0; i < PUZZLE_SHAPE_SEQUENCE.length; i++) {
-                int centerX = x + 4 + i * 4;
-                drawPuzzleShape(g, PUZZLE_SHAPE_SEQUENCE[i], centerX, centerY, 2);
+                int shapeX = getX() + 5 + i * 6;
+                drawPuzzleShape(g, PUZZLE_SHAPE_SEQUENCE[i], shapeX, centerY, 2);
                 if (i < PUZZLE_SHAPE_SEQUENCE.length - 1) {
-                    g.drawLine(centerX + 2, centerY, centerX + 4, centerY);
+                    g.drawLine(shapeX + 2, centerY, shapeX + 4, centerY);
                 }
             }
         } else {
             g.setColor(new Color(114, 43, 42));
-            drawPuzzleShape(g, puzzleShape, x + 8, y + height / 2, 4);
+            drawPuzzleShape(g, puzzleShape, centerX - 6, centerY, 4);
             g.setFont(new Font("Monospaced", Font.BOLD, 7));
-            g.drawString("=", x + 13, y + height / 2 + 3);
-            g.drawString(Integer.toString(puzzleNumber), x + 17, y + height / 2 + 3);
+            g.drawString("=", centerX + 1, centerY + 3);
+            g.drawString(Integer.toString(puzzleNumber), centerX + 8, centerY + 3);
+        }
+        if (puzzleDiscovered) {
+            g.setColor(new Color(80, 120, 74));
+            g.fillRect(getX() + getWidth() - 7, getY() + 3, 5, 5);
         }
     }
 

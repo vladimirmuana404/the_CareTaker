@@ -75,6 +75,29 @@ public class Room {
                 false, "A baseball bat.", null, null, false, true));
     }
 
+    public Furniture addDroppedItem(int x, int y, String itemType, String doorId) {
+        Furniture item = new Furniture(x, y, itemType, doorId);
+        furniture.add(item);
+        return item;
+    }
+
+    public void addDroppedItem(Furniture item) {
+        if (item == null || !item.isDroppedItem()) {
+            throw new IllegalArgumentException("Only dropped items can be added to a room.");
+        }
+        furniture.add(item);
+    }
+
+    public ArrayList<Furniture> getDroppedItems() {
+        ArrayList<Furniture> items = new ArrayList<Furniture>();
+        for (Furniture item : furniture) {
+            if (item.isDroppedItem()) {
+                items.add(item);
+            }
+        }
+        return items;
+    }
+
     public void addShapeGuide(int col, int row) {
         furniture.add(new Furniture(col, row, null, 0, true));
     }

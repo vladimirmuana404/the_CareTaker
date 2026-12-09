@@ -7,6 +7,8 @@ FOLDERS
   assets/sounds/bgm1.mp3 plays in the menu, bgm2.mp3 during gameplay, and
   bgm3.mp3 while the caretaker is chasing the player. cursor_bgm.wav plays
   when the cursor enters a menu button.
+  Optional noise effects are key_drop.wav, running_footstep.wav, and
+  door_unlock.wav in assets/sounds. All three are WAV one-shot sounds.
 
 RUN (open this folder and run):
     run.bat
@@ -25,16 +27,22 @@ RUN (open this folder and run):
 CONTROLS
   Mouse = hover/click menu buttons   W/S or UP/DOWN = menu selection
   ENTER = select   ESC = back
-  WASD / Arrows = move   SHIFT = run (uses stamina; recovers when not running)
+  WASD / Arrows = move   SHIFT = run (uses stamina and makes audible footsteps)
   1-4 = select an inventory slot   E = interact / use the selected key
+  G = drop the selected inventory item; press E nearby to pick it up again
+  (keys must be touched first)
   H = hide under beds or near other hiding spots; move, press H again, or press E to come out
   F = toggle the flashlight when you have picked it up
   The four inventory slots are shared by keys and the flashlight. Hidden keys
   appear beside furniture; touch one and press E to pick it up. Use the matching
   selected key near a locked door and press E. Full inventory leaves pickups
   where they are. The baseball bat is in the starting bedroom; select it and
-  press E near the caretaker to swing it and stun her for 15 seconds. Using a
-  matching key shows it pointing in the direction the player is facing.
+  press E anytime to swing, stunning the caretaker for 15 seconds if she is
+  nearby. The caretaker only chases after hearing running footsteps or a door
+  unlock in the same room and within that sound's hearing range.
+  The key-drop noise event is ready for a key-drop action; keys do not currently
+  drop in the game. Using a matching key shows it pointing in the direction the
+  player is facing.
   The Back Exit keeps its padlock but uses a number puzzle instead of a key:
   read the shape order in the Master Bedroom, then find all four scratched
   papers that map shapes to numbers. Press E at the Back Exit padlock to enter
