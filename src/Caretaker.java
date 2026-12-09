@@ -4,6 +4,8 @@ import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.Rectangle;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Random;
 
 // OOP - INHERITANCE: Caretaker IS-A GameObject.
@@ -15,6 +17,10 @@ public class Caretaker extends GameObject {
     private static final int WALK_FRAME_DELAY = 7;
     private static final int RUN_FRAME_DELAY = 4;
     private static final int SEARCH_FRAME_DELAY = 8;
+    private static final double DETECTION_RADIUS = 4.0 * TileMap.TILE_SIZE;
+    private static final double WARNING_RADIUS = 5.5 * TileMap.TILE_SIZE;
+    private static final double LOST_SIGHT_RADIUS = 6.0 * TileMap.TILE_SIZE;
+    private static final long INVESTIGATION_SEARCH_NANOS = 2_500_000_000L;
 
     private enum Animation {
         IDLE, WALKING, RUNNING, SEARCHING
@@ -28,9 +34,21 @@ public class Caretaker extends GameObject {
     private int targetY;
     private boolean hasPositionTarget;
     private boolean roaming;
+    private boolean investigating;
+    private long investigationSearchStartedAtNanos;
+    private boolean playerWasConcealed;
+    private boolean playerDetectedEvent;
+    private boolean playerHidEvent;
+    private boolean investigationSearchStartedEvent;
+    private int lastKnownPlayerX;
+    private int lastKnownPlayerY;
+    private boolean hasLastKnownPlayerPosition;
     private int roamFrame;
     private TileMap map;
     private ArrayList<Furniture> furniture;
+    private ArrayList<Door> doors;
+    private final HashMap<TileMap, HashMap<Long, Integer>> rememberedPlayerTiles =
+            new HashMap<TileMap, HashMap<Long, Integer>>();
     private final Random random = new Random();
     private long nextRoamTargetAtNanos;
     private final Image idleImage;
@@ -59,6 +77,23 @@ public class Caretaker extends GameObject {
     public void update() {
         if (isStunned() || (target == null && !hasPositionTarget) || map == null) {
             updateAnimation(Animation.IDLE, facing);
+            return;
+        }
+
+        if (investigating && isAtPositionTarget()) {
+            long now = System.nanoTime();
+            if (investigationSearchStartedAtNanos == 0) {
+                investigationSearchStartedAtNanos = now;
+                investigationSearchStartedEvent = true;
+            }
+            if (now - investigationSearchStartedAtNanos >= INVESTIGATION_SEARCH_NANOS) {
+                investigating = false;
+                hasPositionTarget = false;
+                investigationSearchStartedAtNanos = 0;
+                updateAnimation(Animation.IDLE, facing);
+            } else {
+                updateAnimation(Animation.SEARCHING, facing);
+            }
             return;
         }
 
@@ -96,26 +131,175 @@ public class Caretaker extends GameObject {
         }
     }
 
-    public void setChaseTarget(Player target, TileMap map, ArrayList<Furniture> furniture) {
+    public void setChaseTarget(Player target, TileMap map, ArrayList<Furniture> furniture,
+                               ArrayList<Door> doors) {
+        boolean wasTargetingPlayer = this.target != null;
         this.target = target;
         hasPositionTarget = false;
         roaming = false;
+        investigating = false;
+        investigationSearchStartedAtNanos = 0;
+        if (target == null) {
+            hasLastKnownPlayerPosition = false;
+        } else if (!wasTargetingPlayer) {
+            playerDetectedEvent = true;
+            rememberLastKnownPosition(target.getX() + target.getWidth() / 2,
+                    target.getY() + target.getHeight() / 2);
+        }
         this.map = map;
         this.furniture = furniture;
+        this.doors = doors;
     }
 
     public void setChaseTarget(int targetX, int targetY, TileMap map,
-                               ArrayList<Furniture> furniture) {
+                               ArrayList<Furniture> furniture, ArrayList<Door> doors) {
         target = null;
         this.targetX = targetX;
         this.targetY = targetY;
         hasPositionTarget = true;
         roaming = false;
+        investigating = false;
+        investigationSearchStartedAtNanos = 0;
         this.map = map;
         this.furniture = furniture;
+        this.doors = doors;
     }
 
-    public void roam(TileMap map, ArrayList<Furniture> furniture) {
+    public void updatePlayerDetection(Player player, boolean concealed,
+                                      Furniture hidingSpot) {
+        if (player == null || map == null || isStunned()) {
+            return;
+        }
+        boolean concealedInsideHideable = concealed && hidingSpot != null
+                && hidingSpot.isHideable();
+        boolean playerJustConcealed = concealedInsideHideable && !playerWasConcealed;
+        playerWasConcealed = concealedInsideHideable;
+        if (playerJustConcealed) {
+            rememberPlayerTile(hidingSpot.getX() + hidingSpot.getWidth() / 2,
+                    hidingSpot.getY() + hidingSpot.getHeight() / 2);
+            if (target != null || investigating) {
+                playerHidEvent = true;
+            }
+        }
+
+        int playerCenterX = player.getX() + player.getWidth() / 2;
+        int playerCenterY = player.getY() + player.getHeight() / 2;
+        double distance = Math.hypot(playerCenterX - (getX() + getWidth() / 2.0),
+                playerCenterY - (getY() + getHeight() / 2.0));
+        boolean lineOfSight = hasLineOfSight(playerCenterX, playerCenterY);
+
+        if (target != null) {
+            if (!concealedInsideHideable && lineOfSight) {
+                rememberLastKnownPosition(playerCenterX, playerCenterY);
+            }
+            if (concealedInsideHideable || (distance > LOST_SIGHT_RADIUS && !lineOfSight)) {
+                int investigateX = hasLastKnownPlayerPosition
+                        ? lastKnownPlayerX : playerCenterX;
+                int investigateY = hasLastKnownPlayerPosition
+                        ? lastKnownPlayerY : playerCenterY;
+                rememberPlayerTile(investigateX, investigateY);
+                investigatePlayerPosition(investigateX, investigateY);
+            }
+            return;
+        }
+
+        if (concealedInsideHideable) {
+            return;
+        }
+        if (distance <= DETECTION_RADIUS) {
+            if (lineOfSight) {
+                setChaseTarget(player, map, furniture, doors);
+            } else if (!investigating) {
+                playerDetectedEvent = true;
+                rememberLastKnownPosition(playerCenterX, playerCenterY);
+                rememberPlayerTile(playerCenterX, playerCenterY);
+                investigatePlayerPosition(playerCenterX, playerCenterY);
+            }
+        }
+    }
+
+    private void investigatePlayerPosition(int x, int y) {
+        setChaseTarget(x, y, map, furniture, doors);
+        investigating = true;
+        investigationSearchStartedAtNanos = 0;
+    }
+
+    private void rememberLastKnownPosition(int x, int y) {
+        lastKnownPlayerX = x;
+        lastKnownPlayerY = y;
+        hasLastKnownPlayerPosition = true;
+    }
+
+    private void rememberPlayerTile(int x, int y) {
+        int col = x / TileMap.TILE_SIZE;
+        int row = y / TileMap.TILE_SIZE;
+        if (col < 0 || row < 0 || col >= map.getCols() || row >= map.getRows()) {
+            return;
+        }
+        long tileKey = ((long) col << 32) | (row & 0xffffffffL);
+        HashMap<Long, Integer> roomMemory = rememberedPlayerTiles.get(map);
+        if (roomMemory == null) {
+            roomMemory = new HashMap<Long, Integer>();
+            rememberedPlayerTiles.put(map, roomMemory);
+        }
+        Integer frequency = roomMemory.get(tileKey);
+        roomMemory.put(tileKey, frequency == null ? 1 : Math.min(20, frequency + 1));
+    }
+
+    public double getDistanceTo(Player player) {
+        if (player == null) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double dx = player.getX() + player.getWidth() / 2.0
+                - (getX() + getWidth() / 2.0);
+        double dy = player.getY() + player.getHeight() / 2.0
+                - (getY() + getHeight() / 2.0);
+        return Math.hypot(dx, dy);
+    }
+
+    public boolean isWithinWarningRange(Player player) {
+        return !isStunned() && getDistanceTo(player) <= WARNING_RADIUS;
+    }
+
+    public float getWarningIntensity(Player player) {
+        if (!isWithinWarningRange(player)) {
+            return 0f;
+        }
+        return (float) Math.max(0, 1.0 - getDistanceTo(player) / WARNING_RADIUS);
+    }
+
+    private boolean hasLineOfSight(int targetX, int targetY) {
+        int startX = getX() + getWidth() / 2;
+        int startY = getY() + getHeight() / 2;
+        double dx = targetX - startX;
+        double dy = targetY - startY;
+        int steps = Math.max(1, (int) Math.ceil(Math.hypot(dx, dy)
+                / (TileMap.TILE_SIZE / 4.0)));
+        for (int step = 1; step <= steps; step++) {
+            int x = (int) Math.round(startX + dx * step / steps);
+            int y = (int) Math.round(startY + dy * step / steps);
+            Rectangle point = new Rectangle(x, y, 1, 1);
+            if (map.collidesWithWall(point) || intersectsLockedDoor(point)
+                    || intersectsSolidFurniture(point)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean intersectsSolidFurniture(Rectangle bounds) {
+        if (furniture == null) {
+            return false;
+        }
+        for (Furniture item : furniture) {
+            if (item.isSolid() && bounds.intersects(item.getBounds())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public void roam(TileMap map, ArrayList<Furniture> furniture, ArrayList<Door> doors) {
         long now = System.nanoTime();
         if (!roaming || this.map != map) {
             roaming = true;
@@ -123,8 +307,11 @@ public class Caretaker extends GameObject {
             roamFrame = 0;
         }
         target = null;
+        investigating = false;
+        investigationSearchStartedAtNanos = 0;
         this.map = map;
         this.furniture = furniture;
+        this.doors = doors;
         if (!hasPositionTarget || isAtPositionTarget() || now >= nextRoamTargetAtNanos) {
             chooseRoamTarget();
             nextRoamTargetAtNanos = now + 750_000_000L;
@@ -137,6 +324,9 @@ public class Caretaker extends GameObject {
     }
 
     private void chooseRoamTarget() {
+        if (chooseRememberedRoamTarget()) {
+            return;
+        }
         int tileSize = TileMap.TILE_SIZE;
         for (int attempt = 0; attempt < 20; attempt++) {
             int col = random.nextInt(map.getCols());
@@ -145,35 +335,71 @@ public class Caretaker extends GameObject {
             int candidateY = row * tileSize + tileSize / 2;
             Rectangle bounds = new Rectangle(candidateX - getWidth() / 2,
                     candidateY - getHeight() / 2, getWidth(), getHeight());
-            if (map.collidesWithWall(bounds)
-                    || (Math.abs(candidateX - (getX() + getWidth() / 2))
-                            + Math.abs(candidateY - (getY() + getHeight() / 2)) < tileSize)) {
+            if (!isValidRoamTarget(candidateX, candidateY, bounds, tileSize)) {
                 continue;
             }
-            boolean blocked = false;
-            if (furniture != null) {
-                for (Furniture item : furniture) {
-                    if (item.isSolid() && bounds.intersects(item.getBounds())) {
-                        blocked = true;
-                        break;
-                    }
-                }
-            }
-            if (!blocked) {
-                targetX = candidateX;
-                targetY = candidateY;
-                hasPositionTarget = true;
-                return;
-            }
+            targetX = candidateX;
+            targetY = candidateY;
+            hasPositionTarget = true;
+            return;
         }
         targetX = getX() + getWidth() / 2;
         targetY = getY() + getHeight() / 2;
         hasPositionTarget = true;
     }
 
+    private boolean chooseRememberedRoamTarget() {
+        HashMap<Long, Integer> roomMemory = rememberedPlayerTiles.get(map);
+        if (roomMemory == null || roomMemory.isEmpty() || random.nextDouble() >= 0.4) {
+            return false;
+        }
+        int totalWeight = 0;
+        for (int frequency : roomMemory.values()) {
+            totalWeight += frequency;
+        }
+        int selectedWeight = random.nextInt(totalWeight);
+        for (Map.Entry<Long, Integer> entry : roomMemory.entrySet()) {
+            selectedWeight -= entry.getValue();
+            if (selectedWeight < 0) {
+                long tileKey = entry.getKey();
+                int col = (int) (tileKey >> 32);
+                int row = (int) tileKey;
+                int candidateX = col * TileMap.TILE_SIZE + TileMap.TILE_SIZE / 2;
+                int candidateY = row * TileMap.TILE_SIZE + TileMap.TILE_SIZE / 2;
+                Rectangle bounds = new Rectangle(candidateX - getWidth() / 2,
+                        candidateY - getHeight() / 2, getWidth(), getHeight());
+                if (!isValidRoamTarget(candidateX, candidateY, bounds, TileMap.TILE_SIZE)) {
+                    return false;
+                }
+                targetX = candidateX;
+                targetY = candidateY;
+                hasPositionTarget = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isValidRoamTarget(int candidateX, int candidateY,
+                                      Rectangle bounds, int tileSize) {
+        if (map.collidesWithWall(bounds) || intersectsLockedDoor(bounds)
+                || Math.abs(candidateX - (getX() + getWidth() / 2))
+                        + Math.abs(candidateY - (getY() + getHeight() / 2)) < tileSize) {
+            return false;
+        }
+        if (furniture != null) {
+            for (Furniture item : furniture) {
+                if (item.isSolid() && bounds.intersects(item.getBounds())) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     public void enterRoom(int col, int row, TileMap map, ArrayList<Furniture> furniture,
-                          Player target) {
-        setChaseTarget(target, map, furniture);
+                          ArrayList<Door> doors, Player target) {
+        setChaseTarget(target, map, furniture, doors);
         if (placeAtTile(col, row)) {
             return;
         }
@@ -197,6 +423,7 @@ public class Caretaker extends GameObject {
         int y = row * tile + (tile - getHeight()) / 2;
         Rectangle bounds = new Rectangle(x, y, getWidth(), getHeight());
         if (map.collidesWithWall(bounds)
+                || intersectsLockedDoor(bounds)
                 || (target != null && bounds.intersects(target.getBounds()))) {
             return false;
         }
@@ -220,6 +447,9 @@ public class Caretaker extends GameObject {
         if (map.collidesWithWall(next)) {
             return;
         }
+        if (intersectsLockedDoor(next)) {
+            return;
+        }
         if (furniture != null) {
             for (Furniture item : furniture) {
                 if (item.isSolid() && next.intersects(item.getBounds())) {
@@ -229,6 +459,18 @@ public class Caretaker extends GameObject {
         }
         setX(getX() + dx);
         setY(getY() + dy);
+    }
+
+    private boolean intersectsLockedDoor(Rectangle bounds) {
+        if (doors == null) {
+            return false;
+        }
+        for (Door door : doors) {
+            if (door.isLocked() && bounds.intersects(door.getBounds())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isAtPositionTarget() {
@@ -306,6 +548,28 @@ public class Caretaker extends GameObject {
 
     public boolean isChasingPlayer() {
         return target != null && !isStunned();
+    }
+
+    public boolean isInvestigating() {
+        return investigating && !isStunned();
+    }
+
+    public boolean consumePlayerDetectedEvent() {
+        boolean event = playerDetectedEvent;
+        playerDetectedEvent = false;
+        return event;
+    }
+
+    public boolean consumePlayerHidEvent() {
+        boolean event = playerHidEvent;
+        playerHidEvent = false;
+        return event;
+    }
+
+    public boolean consumeInvestigationSearchStartedEvent() {
+        boolean event = investigationSearchStartedEvent;
+        investigationSearchStartedEvent = false;
+        return event;
     }
 
     public void draw(Graphics2D g) {

@@ -16,6 +16,7 @@ public class House {
 
     public static final String START_ROOM = "bedroom1";
     public static final String CARETAKER_HOME_ROOM = "bedroom2";
+    public static final String CARETAKER_HOME_DOOR_ID = "living_bedroom2";
     public static final String PUZZLE_EXIT_DOOR_ID = "living_back_exit";
     public static final String PUZZLE_EXIT_CODE = "4729";
     public static final int PUZZLE_PAPER_COUNT = 4;

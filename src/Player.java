@@ -82,6 +82,7 @@ public class Player extends GameObject {
     private Image baseballBatImage;
     private boolean hasFlashlight;
     private boolean flashlightOn;
+    private boolean searchedFurniture;
     private String gender = "male";
 
     private String message = "";
@@ -235,6 +236,7 @@ public class Player extends GameObject {
 
     // OOP - POLYMORPHISM: the player's own version of update()
     public void update() {
+        searchedFurniture = false;
         if (actionAnimation != ActionAnimation.NONE
                 && ++actionAnimationFrame >= ACTION_ANIMATION_FRAMES) {
             actionAnimation = ActionAnimation.NONE;
@@ -452,6 +454,7 @@ public class Player extends GameObject {
                 return;
             }
             if (nearest.hasKey()) {
+                searchedFurniture = true;
                 if (nearest.revealKey()) {
                     showMessage("A key appeared beside it. Move over and press E to pick it up.");
                 } else {
@@ -461,6 +464,12 @@ public class Player extends GameObject {
                 showMessage(nearest.interact());
             }
         }
+    }
+
+    public boolean consumeSearchedFurniture() {
+        boolean result = searchedFurniture;
+        searchedFurniture = false;
+        return result;
     }
 
     public void showMessage(String text) {

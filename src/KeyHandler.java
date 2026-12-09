@@ -7,11 +7,13 @@ public class KeyHandler implements KeyListener {
     public boolean up, down, left, right;
     public boolean run; // SHIFT
     public boolean interactPressed; // E (true for ONE press only)
+    public boolean advancePressed;
     public boolean lightPressed; // F (turn the darkness on/off)
     public boolean hidePressed; // H
     public boolean dropPressed; // G
     private boolean hideDown;
     private boolean dropDown;
+    private boolean advanceDown;
     private boolean escapeDown;
     public int inventorySlotPressed = -1;
     public boolean menuUp, menuDown, confirmPressed, backPressed;
@@ -30,6 +32,11 @@ public class KeyHandler implements KeyListener {
             run = true;
         if (code == KeyEvent.VK_E)
             interactPressed = true;
+        if ((code == KeyEvent.VK_E || code == KeyEvent.VK_ENTER || code == KeyEvent.VK_SPACE)
+                && !advanceDown) {
+            advancePressed = true;
+            advanceDown = true;
+        }
         if (code >= KeyEvent.VK_1 && code <= KeyEvent.VK_4)
             inventorySlotPressed = code - KeyEvent.VK_1;
         if (code == KeyEvent.VK_F)
@@ -70,6 +77,8 @@ public class KeyHandler implements KeyListener {
             hideDown = false;
         if (code == KeyEvent.VK_G)
             dropDown = false;
+        if (code == KeyEvent.VK_E || code == KeyEvent.VK_ENTER || code == KeyEvent.VK_SPACE)
+            advanceDown = false;
         if (code == KeyEvent.VK_ESCAPE)
             escapeDown = false;
     }

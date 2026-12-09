@@ -6,6 +6,7 @@ import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.RadialGradientPaint;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
@@ -43,17 +44,23 @@ public class GamePanel extends JPanel implements ActionListener {
     private static final int PAUSED = 2;
     private int state = MENU;
     private MainMenu menu = new MainMenu();
-    private final BackgroundMusic menuMusic =
-            new BackgroundMusic("assets/sounds/bgm1.mp3", "menu-bgm");
-    private final BackgroundMusic gameplayMusic =
-            new BackgroundMusic("assets/sounds/bgm2.mp3", "gameplay-bgm");
-    private final BackgroundMusic chaseMusic =
-            new BackgroundMusic("assets/sounds/bgm3.mp3", "chase-bgm");
+    private final BackgroundMusic menuMusic = new BackgroundMusic("assets/sounds/bgm1.mp3", "menu-bgm");
+    private final BackgroundMusic gameplayMusic = new BackgroundMusic("assets/sounds/bgm2.mp3", "gameplay-bgm");
+    private final BackgroundMusic chaseMusic = new BackgroundMusic("assets/sounds/bgm3.mp3", "chase-bgm");
+    private final SoundEffect doorOpeningSound = new SoundEffect("assets/sounds/door_opening.mp3");
+    private final SoundEffect sprintingSound = new SoundEffect("assets/sounds/player_sprinting.mp3");
+    private final SoundEffect searchingDrawerSound = new SoundEffect("assets/sounds/searching_drawer.mp3");
+    private final SoundEffect caretakerNoticedSound =
+            new SoundEffect("assets/sounds/caretaker_noticed_player.mp3");
+    private final SoundEffect caretakerConfusedSound =
+            new SoundEffect("assets/sounds/caretaker_confused.mp3");
+    private final SoundEffect caretakerFindingSound =
+            new SoundEffect("assets/sounds/caretaker_finding.mp3");
     private final HoverSound menuHoverSound = new HoverSound();
-    private final HoverSound menuClickSound =
-            new HoverSound("assets/sounds/cursor_click_bgm.wav");
+    private final HoverSound menuClickSound = new HoverSound("assets/sounds/cursor_click_bgm.wav");
     private final NoiseSystem noiseSystem = new NoiseSystem();
     private boolean chaseMusicActive;
+    private boolean sprintingSoundActive;
 
     private House house = new House();
     private Room room; // the room the player is in right now
@@ -71,6 +78,20 @@ public class GamePanel extends JPanel implements ActionListener {
     private long hideSearchUntilNanos;
     private static final long HIDE_SEARCH_DURATION_NANOS = 5_000_000_000L;
     private static final long CARETAKER_ROOM_ROAM_DURATION_NANOS = 5_000_000_000L;
+    private static final long OPENING_FADE_DURATION_NANOS = 1_800_000_000L;
+    private static final long OPENING_DIZZY_DURATION_NANOS = 2_500_000_000L;
+    private static final long OPENING_DIALOGUE_DELAY_NANOS = 1_500_000_000L;
+    private static final long OPENING_DIALOGUE_SLIDE_NANOS = 500_000_000L;
+    private static final long OPENING_TEXT_CHARACTER_NANOS = 32_000_000L;
+    private static final long OPENING_LYING_POSE_NANOS = 2_400_000_000L;
+    // Edit these strings to change the new-game wake-up dialogue.
+    private static final String[] OPENING_DIALOGUE = {
+            "Ugh...",
+            "My head hurts so bad... What happened?",
+            "This isn't the hallway. Where am I?",
+            "Wait... the front door. That caretaker locked me in!",
+            "I need to keep quiet, find a way out, and make sure she doesn't see me."
+    };
     private String caretakerRoamDestination;
     private long caretakerRoamUntilNanos;
     private final ArrayList<String> caretakerRoamDestinations = new ArrayList<String>();
@@ -94,6 +115,12 @@ public class GamePanel extends JPanel implements ActionListener {
     private long lastAutoSaveNanos;
     private long nextRunningFootstepAtNanos;
     private long wakeFadeStartedAtNanos;
+    private boolean openingSequenceActive;
+    private long openingSequenceStartedAtNanos;
+    private long openingDialoguePanelStartedAtNanos;
+    private long openingDialogueLineStartedAtNanos;
+    private int openingDialogueLineIndex;
+    private boolean openingDialogueLineRevealed;
     private static final long WAKE_FADE_DURATION_NANOS = 3_000_000_000L;
     private BufferedImage darknessOverlay;
     private int viewportWidth = BASE_VIEW_WIDTH;
@@ -107,27 +134,35 @@ public class GamePanel extends JPanel implements ActionListener {
         visitedRooms.clear();
         visitedRooms.add("living");
         Room caretakerHome = house.getRoom(House.CARETAKER_HOME_ROOM);
+        house.unlockDoor(House.CARETAKER_HOME_DOOR_ID);
         caretaker = new Caretaker(caretakerHome.getCaretakerCol(), caretakerHome.getCaretakerRow());
         caretakerRoomKey = caretakerHome.getKey();
         playerHidden = false;
         hideSearchUntilNanos = 0;
         resetCaretakerRoaming();
         playerCaught = false;
+        setSprintingSoundActive(false);
         hidingSpot = null;
         player.setGender(gender);
         player.resetInventory();
         player.resetStamina();
         player.resetHealth();
-        keys.inventorySlotPressed = -1;
-        keys.hidePressed = false;
-        keys.dropPressed = false;
+        clearGameplayInputs();
+        keys.backPressed = false;
+        keys.confirmPressed = false;
         loadRoom(House.START_ROOM, null);
         gameFinished = false;
         gameLost = false;
         escapedName = "";
         darknessOn = menu.isDarknessOn();
         keys.interactPressed = false;
-        wakeFadeStartedAtNanos = System.nanoTime();
+        wakeFadeStartedAtNanos = 0;
+        openingSequenceActive = true;
+        openingSequenceStartedAtNanos = System.nanoTime();
+        openingDialoguePanelStartedAtNanos = openingSequenceStartedAtNanos + OPENING_DIALOGUE_DELAY_NANOS;
+        openingDialogueLineStartedAtNanos = openingDialoguePanelStartedAtNanos + OPENING_DIALOGUE_SLIDE_NANOS;
+        openingDialogueLineIndex = 0;
+        openingDialogueLineRevealed = false;
         menuHoverSound.stop();
         menuMusic.stop();
         state = PLAYING;
@@ -152,6 +187,9 @@ public class GamePanel extends JPanel implements ActionListener {
         gameLost = false;
         menu.reset();
         chaseMusic.stop();
+        doorOpeningSound.stop();
+        sprintingSound.stop();
+        searchingDrawerSound.stop();
         chaseMusicActive = false;
         gameplayMusic.stop();
         state = MENU;
@@ -160,6 +198,7 @@ public class GamePanel extends JPanel implements ActionListener {
     }
 
     private void pauseGame() {
+        setSprintingSoundActive(false);
         saveGame();
         state = PAUSED;
         menu.showPauseMenu();
@@ -185,6 +224,7 @@ public class GamePanel extends JPanel implements ActionListener {
         keys.lightPressed = false;
         keys.hidePressed = false;
         keys.dropPressed = false;
+        keys.advancePressed = false;
         keys.inventorySlotPressed = -1;
     }
 
@@ -428,24 +468,29 @@ public class GamePanel extends JPanel implements ActionListener {
         }
         double stamina = parseDouble(data, "player.stamina", 0, Player.MAX_STAMINA);
         int health = data.containsKey("player.health")
-                ? parseInt(data, "player.health", 0, 3) : 3;
+                ? parseInt(data, "player.health", 0, 3)
+                : 3;
         boolean flashlightOn = parseBoolean(data, "player.flashlightOn");
         boolean restoredDarkness = parseBoolean(data, "darknessOn");
         boolean restoredFinished = parseBoolean(data, "gameFinished");
         boolean restoredLost = data.containsKey("gameLost")
-                ? parseBoolean(data, "gameLost") : false;
+                ? parseBoolean(data, "gameLost")
+                : false;
         String restoredEscapeName = requiredProperty(data, "escapedName");
         boolean restoredHidden = data.containsKey("player.hidden")
                 && parseBoolean(data, "player.hidden");
         String restoredCaretakerRoom = data.containsKey("caretaker.room")
-                ? requiredProperty(data, "caretaker.room") : "living";
+                ? requiredProperty(data, "caretaker.room")
+                : "living";
         if (!knownRooms.contains(restoredCaretakerRoom)) {
             throw new IllegalArgumentException("Saved caretaker room is unknown.");
         }
         int restoredCaretakerX = data.containsKey("caretaker.x")
-                ? parseInt(data, "caretaker.x", 0, BASE_VIEW_WIDTH) : 0;
+                ? parseInt(data, "caretaker.x", 0, BASE_VIEW_WIDTH)
+                : 0;
         int restoredCaretakerY = data.containsKey("caretaker.y")
-                ? parseInt(data, "caretaker.y", 0, BASE_VIEW_HEIGHT) : 0;
+                ? parseInt(data, "caretaker.y", 0, BASE_VIEW_HEIGHT)
+                : 0;
 
         if (x + player.getWidth() > roomToLoad.getMap().getCols() * TileMap.TILE_SIZE
                 || y + player.getHeight() > roomToLoad.getMap().getRows() * TileMap.TILE_SIZE) {
@@ -471,10 +516,9 @@ public class GamePanel extends JPanel implements ActionListener {
         caretaker = new Caretaker(caretakerRoom.getCaretakerCol(), caretakerRoom.getCaretakerRow());
         caretakerRoomKey = restoredCaretakerRoom;
         if (data.containsKey("caretaker.x") && data.containsKey("caretaker.y")) {
-            if (restoredCaretakerX + caretaker.getWidth()
-                    > caretakerRoom.getMap().getCols() * TileMap.TILE_SIZE
-                    || restoredCaretakerY + caretaker.getHeight()
-                    > caretakerRoom.getMap().getRows() * TileMap.TILE_SIZE) {
+            if (restoredCaretakerX + caretaker.getWidth() > caretakerRoom.getMap().getCols() * TileMap.TILE_SIZE
+                    || restoredCaretakerY + caretaker.getHeight() > caretakerRoom.getMap().getRows()
+                            * TileMap.TILE_SIZE) {
                 throw new IllegalArgumentException("Saved caretaker position is outside the room.");
             }
             caretaker.setX(restoredCaretakerX);
@@ -501,6 +545,8 @@ public class GamePanel extends JPanel implements ActionListener {
         }
         darknessOn = restoredDarkness;
         wakeFadeStartedAtNanos = 0;
+        openingSequenceActive = false;
+        openingSequenceStartedAtNanos = 0;
         gameFinished = restoredFinished || health == 0;
         gameLost = restoredLost || health == 0;
         playerCaught = false;
@@ -601,6 +647,13 @@ public class GamePanel extends JPanel implements ActionListener {
         menuMusic.stop();
         gameplayMusic.stop();
         chaseMusic.stop();
+        doorOpeningSound.close();
+        sprintingSound.close();
+        sprintingSoundActive = false;
+        searchingDrawerSound.close();
+        caretakerNoticedSound.close();
+        caretakerConfusedSound.close();
+        caretakerFindingSound.close();
         menuHoverSound.close();
         menuClickSound.close();
         noiseSystem.close();
@@ -608,15 +661,15 @@ public class GamePanel extends JPanel implements ActionListener {
     }
 
     private void updateChaseMusic() {
-        boolean chasing = state == PLAYING && !playerHidden && !playerCaught
+        boolean threatened = state == PLAYING && !playerHidden && !playerCaught
                 && caretaker != null && caretakerRoomKey.equals(currentKey)
-                && caretaker.isChasingPlayer();
-        if (chasing == chaseMusicActive) {
+                && (caretaker.isChasingPlayer() || caretaker.isWithinWarningRange(player));
+        if (threatened == chaseMusicActive) {
             return;
         }
 
-        chaseMusicActive = chasing;
-        if (chasing) {
+        chaseMusicActive = threatened;
+        if (threatened) {
             gameplayMusic.stop();
             chaseMusic.start();
         } else {
@@ -664,7 +717,7 @@ public class GamePanel extends JPanel implements ActionListener {
         gameObjects.addAll(room.getFurniture()); // rugs come first, so they draw underneath
         gameObjects.addAll(room.getDoors());
         if (caretaker != null && caretakerRoomKey.equals(key)) {
-            caretaker.roam(room.getMap(), room.getFurniture());
+            caretaker.roam(room.getMap(), room.getFurniture(), room.getDoors());
             gameObjects.add(caretaker);
         }
         gameObjects.add(player); // last = drawn on top
@@ -715,8 +768,16 @@ public class GamePanel extends JPanel implements ActionListener {
     }
 
     private void handleMenuMouseClick(MouseEvent e) {
-        if ((state != MENU && state != PAUSED)
-                || e.getButton() != MouseEvent.BUTTON1) {
+        if (e.getButton() != MouseEvent.BUTTON1) {
+            return;
+        }
+        if (state == PLAYING && openingSequenceActive) {
+            requestFocusInWindow();
+            advanceOpeningDialogue();
+            repaint();
+            return;
+        }
+        if (state != MENU && state != PAUSED) {
             return;
         }
         requestFocusInWindow();
@@ -762,6 +823,11 @@ public class GamePanel extends JPanel implements ActionListener {
             handlePauseAction(menu.update(keys));
             darknessOn = menu.isDarknessOn();
             clearGameplayInputs();
+            return;
+        }
+
+        if (openingSequenceActive) {
+            updateOpeningSequence();
             return;
         }
 
@@ -869,6 +935,9 @@ public class GamePanel extends JPanel implements ActionListener {
             int previousX = player.getX();
             int previousY = player.getY();
             player.update();
+            if (player.consumeSearchedFurniture()) {
+                searchingDrawerSound.playOnce();
+            }
             long now = System.nanoTime();
             if (player.isRunning()
                     && (player.getX() != previousX || player.getY() != previousY)
@@ -878,6 +947,10 @@ public class GamePanel extends JPanel implements ActionListener {
                         player.getY() + player.getHeight() / 2);
                 nextRunningFootstepAtNanos = now + 350_000_000L;
             }
+            setSprintingSoundActive(player.isRunning()
+                    && (player.getX() != previousX || player.getY() != previousY));
+        } else {
+            setSprintingSoundActive(false);
         }
         updateCaretaker();
         if (!playerHidden && caretakerRoomKey.equals(currentKey)
@@ -885,6 +958,7 @@ public class GamePanel extends JPanel implements ActionListener {
                 && caretaker.isChasingPlayer()) {
             player.loseHeart();
             playerCaught = true;
+            setSprintingSoundActive(false);
             respawnAtNanos = System.nanoTime() + 2_000_000_000L;
             playerHidden = false;
             hidingSpot = null;
@@ -892,7 +966,7 @@ public class GamePanel extends JPanel implements ActionListener {
             caretakerRoomKey = caretakerHome.getKey();
             caretaker.enterRoom(caretakerHome.getCaretakerCol(),
                     caretakerHome.getCaretakerRow(), caretakerHome.getMap(),
-                    caretakerHome.getFurniture(), null);
+                    caretakerHome.getFurniture(), caretakerHome.getDoors(), null);
             loadRoom(House.START_ROOM, null);
             updateChaseMusic();
             saveGame();
@@ -924,6 +998,49 @@ public class GamePanel extends JPanel implements ActionListener {
         if (System.nanoTime() - lastAutoSaveNanos >= 2_000_000_000L) {
             lastAutoSaveNanos = System.nanoTime();
             saveGame();
+        }
+    }
+
+    private void advanceOpeningDialogue() {
+        long now = System.nanoTime();
+        if (!openingSequenceActive || now < openingDialoguePanelStartedAtNanos) {
+            return;
+        }
+
+        String line = OPENING_DIALOGUE[openingDialogueLineIndex];
+        long elapsed = Math.max(0, now - openingDialogueLineStartedAtNanos);
+        int visibleCharacters = (int) Math.min(line.length(),
+                elapsed / OPENING_TEXT_CHARACTER_NANOS);
+        if (!openingDialogueLineRevealed && visibleCharacters < line.length()) {
+            openingDialogueLineRevealed = true;
+            return;
+        }
+
+        if (openingDialogueLineIndex + 1 < OPENING_DIALOGUE.length) {
+            openingDialogueLineIndex++;
+            openingDialogueLineStartedAtNanos = now;
+            openingDialogueLineRevealed = false;
+            return;
+        }
+
+        openingSequenceActive = false;
+        openingSequenceStartedAtNanos = 0;
+        wakeFadeStartedAtNanos = 0;
+        clearGameplayInputs();
+        keys.backPressed = false;
+        keys.confirmPressed = false;
+        player.showMessage("Objective: Explore the room and find a way out.", 300);
+    }
+
+    private void updateOpeningSequence() {
+        boolean advance = keys.advancePressed || keys.interactPressed || keys.backPressed;
+        clearGameplayInputs();
+        keys.backPressed = false;
+        keys.confirmPressed = false;
+        keys.menuUp = false;
+        keys.menuDown = false;
+        if (advance) {
+            advanceOpeningDialogue();
         }
     }
 
@@ -1002,6 +1119,14 @@ public class GamePanel extends JPanel implements ActionListener {
         }
 
         long now = System.nanoTime();
+        if (caretakerRoomKey.equals(currentKey)) {
+            caretaker.updatePlayerDetection(player, playerHidden, hidingSpot);
+            if (caretaker.isInvestigating() || caretaker.isChasingPlayer()) {
+                caretaker.update();
+                playCaretakerSounds();
+                return;
+            }
+        }
         String destination = currentKey;
         boolean searchingHidingRoom = playerHidden
                 && (hideSearchUntilNanos == 0 || now < hideSearchUntilNanos);
@@ -1026,8 +1151,9 @@ public class GamePanel extends JPanel implements ActionListener {
                     && noiseSystem.canHear(caretakerRoomKey,
                             caretakerCenterX, caretakerCenterY, now)) {
                 caretaker.setChaseTarget(player, caretakerRoom.getMap(),
-                        caretakerRoom.getFurniture());
+                        caretakerRoom.getFurniture(), caretakerRoom.getDoors());
                 caretaker.update();
+                playCaretakerSounds();
                 return;
             }
             if (caretakerRoamDestination == null) {
@@ -1055,19 +1181,20 @@ public class GamePanel extends JPanel implements ActionListener {
                         caretakerRoamUntilNanos = now + CARETAKER_ROOM_ROAM_DURATION_NANOS;
                     }
                 }
-                caretaker.roam(caretakerRoom.getMap(), caretakerRoom.getFurniture());
+                caretaker.roam(caretakerRoom.getMap(), caretakerRoom.getFurniture(),
+                        caretakerRoom.getDoors());
             } else {
-                caretaker.roam(caretakerRoom.getMap(), caretakerRoom.getFurniture());
+                caretaker.roam(caretakerRoom.getMap(), caretakerRoom.getFurniture(),
+                        caretakerRoom.getDoors());
             }
             caretaker.update();
             return;
         }
 
-        String nextRoomKey = getNextRoomOnRoute(caretakerRoomKey, destination, playerHidden);
-        if (nextRoomKey == null && !playerHidden) {
-            nextRoomKey = getNextRoomOnRoute(caretakerRoomKey, destination, true);
-        }
+        String nextRoomKey = getNextRoomOnRoute(caretakerRoomKey, destination);
         if (nextRoomKey == null) {
+            caretakerRoamDestination = null;
+            caretakerRoamUntilNanos = 0;
             return;
         }
         Room caretakerRoom = house.getRoom(caretakerRoomKey);
@@ -1078,7 +1205,8 @@ public class GamePanel extends JPanel implements ActionListener {
         int targetX = exitDoor.getSpawnCol() * TileMap.TILE_SIZE + TileMap.TILE_SIZE / 2;
         int targetY = exitDoor.getSpawnRow() * TileMap.TILE_SIZE + TileMap.TILE_SIZE / 2;
         caretaker.setChaseTarget(targetX, targetY,
-                caretakerRoom.getMap(), caretakerRoom.getFurniture());
+                caretakerRoom.getMap(), caretakerRoom.getFurniture(),
+                caretakerRoom.getDoors());
         caretaker.update();
 
         Rectangle doorApproach = new Rectangle(targetX - 10, targetY - 10, 20, 20);
@@ -1094,17 +1222,34 @@ public class GamePanel extends JPanel implements ActionListener {
                 gameObjects.remove(caretaker);
             }
             caretaker.enterRoom(entryDoor.getSpawnCol(), entryDoor.getSpawnRow(),
-                    nextRoom.getMap(), nextRoom.getFurniture(), null);
+                    nextRoom.getMap(), nextRoom.getFurniture(), nextRoom.getDoors(), null);
             if (nextRoomKey.equals(currentKey) && !gameObjects.contains(caretaker)) {
                 gameObjects.add(caretaker);
             }
         }
     }
 
+    private void playCaretakerSounds() {
+        if (caretaker.consumePlayerDetectedEvent()) {
+            caretakerNoticedSound.playOnce();
+        }
+        if (caretaker.consumePlayerHidEvent()) {
+            caretakerConfusedSound.playOnce();
+        }
+        if (caretaker.consumeInvestigationSearchStartedEvent()) {
+            caretakerFindingSound.playOnce();
+        }
+    }
+
     private String chooseCaretakerRoamDestination() {
         if (caretakerRoamDestinationIndex >= caretakerRoamDestinations.size()) {
             caretakerRoamDestinations.clear();
-            Collections.addAll(caretakerRoamDestinations, House.getRoomKeys());
+            for (String roomKey : House.getRoomKeys()) {
+                if (roomKey.equals(caretakerRoomKey)
+                        || getNextRoomOnRoute(caretakerRoomKey, roomKey) != null) {
+                    caretakerRoamDestinations.add(roomKey);
+                }
+            }
             Collections.shuffle(caretakerRoamDestinations);
             if (caretakerRoamDestinations.size() > 1
                     && caretakerRoamDestinations.get(0).equals(caretakerRoomKey)) {
@@ -1122,8 +1267,7 @@ public class GamePanel extends JPanel implements ActionListener {
         caretakerRoamDestinationIndex = 0;
     }
 
-    private String getNextRoomOnRoute(String start, String destination,
-                                      boolean roamThroughoutHouse) {
+    private String getNextRoomOnRoute(String start, String destination) {
         ArrayList<String> queue = new ArrayList<String>();
         HashMap<String, String> previous = new HashMap<String, String>();
         queue.add(start);
@@ -1136,10 +1280,7 @@ public class GamePanel extends JPanel implements ActionListener {
             Room currentRoom = house.getRoom(roomKey);
             for (Door door : currentRoom.getDoors()) {
                 String neighbor = door.getTargetRoom();
-                if (door.isExit()
-                        || (!roamThroughoutHouse
-                                && (door.isLocked() || !visitedRooms.contains(neighbor)))
-                        || previous.containsKey(neighbor)) {
+                if (door.isExit() || door.isLocked() || previous.containsKey(neighbor)) {
                     continue;
                 }
                 previous.put(neighbor, roomKey);
@@ -1210,6 +1351,7 @@ public class GamePanel extends JPanel implements ActionListener {
             return false;
         }
         note.discoverPuzzleNote();
+        setSprintingSoundActive(false);
         activePuzzleNote = note;
         puzzleDialogOpen = true;
         return true;
@@ -1362,6 +1504,18 @@ public class GamePanel extends JPanel implements ActionListener {
                 player.getY() + player.getHeight() / 2);
     }
 
+    private void setSprintingSoundActive(boolean active) {
+        if (sprintingSoundActive == active) {
+            return;
+        }
+        sprintingSoundActive = active;
+        if (active) {
+            sprintingSound.startLoop();
+        } else {
+            sprintingSound.stop();
+        }
+    }
+
     // Is the player walking through a door?
     private void checkDoors() {
         for (Door d : room.getDoors()) {
@@ -1373,10 +1527,14 @@ public class GamePanel extends JPanel implements ActionListener {
                                 : "Select its key, then press E to unlock this door.");
                     }
                 } else if (d.isExit()) {
+                    setSprintingSoundActive(false);
+                    doorOpeningSound.playOnce();
                     gameFinished = true;
                     escapedName = d.getExitName();
                     saveGame();
                 } else {
+                    setSprintingSoundActive(false);
+                    doorOpeningSound.playOnce();
                     loadRoom(d.getTargetRoom(), currentKey); // go to the next room
                 }
                 return; // stop here: the room may have just changed
@@ -1412,28 +1570,13 @@ public class GamePanel extends JPanel implements ActionListener {
 
         int offsetX = (viewportWidth - room.getMap().getCols() * TileMap.TILE_SIZE) / 2;
         int offsetY = (viewportHeight - room.getMap().getRows() * TileMap.TILE_SIZE) / 2;
-        g2.translate(offsetX, offsetY);
-        room.getMap().draw(g2); // 1. floor and walls
-        if (playerHidden && hidingSpot != null) {
-            for (GameObject obj : gameObjects) {
-                if (obj != player && obj != hidingSpot) {
-                    obj.draw(g2);
-                }
-            }
-            int spriteTop = player.getY() + player.getHeight()
-                    - GameObject.CHARACTER_SIZE * 15 / 16;
-            Graphics2D peekGraphics = (Graphics2D) g2.create();
-            peekGraphics.clip(new Rectangle(player.getX(), spriteTop, player.getWidth(), 30));
-            player.draw(peekGraphics);
-            peekGraphics.dispose();
-            hidingSpot.draw(g2);
-        } else {
-            for (GameObject obj : gameObjects) {
-                obj.draw(g2);
-            }
+        long openingElapsed = openingSequenceActive
+                ? Math.max(0, System.nanoTime() - openingSequenceStartedAtNanos)
+                : 0;
+        if (openingSequenceActive && openingElapsed < OPENING_DIZZY_DURATION_NANOS) {
+            drawDizzyWorld(g2, offsetX, offsetY, openingElapsed);
         }
-        drawInteractPrompt(g2); // 3. "E" icon if the player is near furniture
-        g2.translate(-offsetX, -offsetY);
+        drawWorldScene(g2, offsetX, offsetY, openingElapsed);
 
         if (!player.hasFlashlight()) {
             drawBlackout(g2);
@@ -1444,11 +1587,16 @@ public class GamePanel extends JPanel implements ActionListener {
                 drawBlackout(g2);
             }
         }
+        if (state == PLAYING && !openingSequenceActive) {
+            drawCaretakerWarning(g2);
+        }
 
-        drawHud(g2); // 4. portrait, hearts, inventory slots
-        drawPuzzleClues(g2);
-        drawMessage(g2); // 5. messages from the player
-        drawBanner(g2); // 6. room name
+        if (!openingSequenceActive) {
+            drawHud(g2); // 4. portrait, hearts, inventory slots
+            drawPuzzleClues(g2);
+            drawMessage(g2); // 5. messages from the player
+            drawBanner(g2); // 6. room name
+        }
         if (playerCaught) {
             drawCaught(g2);
         } else if (gameFinished) {
@@ -1458,10 +1606,159 @@ public class GamePanel extends JPanel implements ActionListener {
             menu.drawPause(g2, viewportWidth, viewportHeight);
         }
         drawWakeFade(g2);
+        if (openingSequenceActive) {
+            drawOpeningDialogue(g2);
+        }
         if (puzzleDialogOpen && activePuzzleNote != null) {
             drawPuzzlePaperOverlay(g2, activePuzzleNote);
         }
         g2.dispose();
+    }
+
+    private void drawWorldScene(Graphics2D graphics, int offsetX, int offsetY,
+            long openingElapsed) {
+        Graphics2D world = (Graphics2D) graphics.create();
+        world.translate(offsetX, offsetY);
+        room.getMap().draw(world);
+        if (playerHidden && hidingSpot != null) {
+            for (GameObject obj : gameObjects) {
+                if (obj != player && obj != hidingSpot) {
+                    obj.draw(world);
+                }
+            }
+            int spriteTop = player.getY() + player.getHeight()
+                    - GameObject.CHARACTER_SIZE * 15 / 16;
+            Graphics2D peekGraphics = (Graphics2D) world.create();
+            peekGraphics.clip(new Rectangle(player.getX(), spriteTop, player.getWidth(), 30));
+            player.draw(peekGraphics);
+            peekGraphics.dispose();
+            hidingSpot.draw(world);
+        } else {
+            for (GameObject obj : gameObjects) {
+                if (obj == player && openingSequenceActive
+                        && openingElapsed < OPENING_LYING_POSE_NANOS) {
+                    drawPlayerWaking(world, openingElapsed);
+                } else {
+                    obj.draw(world);
+                }
+            }
+        }
+        drawInteractPrompt(world);
+        world.dispose();
+    }
+
+    private void drawDizzyWorld(Graphics2D graphics, int offsetX, int offsetY,
+            long elapsed) {
+        float progress = 1f - (float) elapsed / OPENING_DIZZY_DURATION_NANOS;
+        Graphics2D dizzy = (Graphics2D) graphics.create();
+        dizzy.setComposite(AlphaComposite.SrcOver.derive(0.18f * progress));
+        dizzy.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        double wobble = Math.sin(elapsed / 120_000_000.0) * 0.018 * progress;
+        double driftX = Math.sin(elapsed / 170_000_000.0) * 5 * progress;
+        dizzy.translate(viewportWidth / 2.0 + driftX, viewportHeight / 2.0);
+        dizzy.rotate(wobble);
+        dizzy.translate(-viewportWidth / 2.0, -viewportHeight / 2.0);
+        drawWorldScene(dizzy, offsetX, offsetY, elapsed);
+        dizzy.dispose();
+    }
+
+    private void drawPlayerWaking(Graphics2D graphics, long elapsed) {
+        double progress = Math.min(1.0, (double) elapsed / OPENING_LYING_POSE_NANOS);
+        double angle = Math.PI / 2 * (1.0 - progress);
+        double centerX = player.getX() + player.getWidth() / 2.0;
+        double centerY = player.getY() + player.getHeight() / 2.0 - 8;
+        Graphics2D waking = (Graphics2D) graphics.create();
+        waking.rotate(angle, centerX, centerY);
+        player.draw(waking);
+        waking.dispose();
+    }
+
+    private void drawOpeningDialogue(Graphics2D graphics) {
+        long now = System.nanoTime();
+        if (now < openingDialoguePanelStartedAtNanos) {
+            return;
+        }
+
+        float progress = Math.min(1f, (float) (now - openingDialoguePanelStartedAtNanos)
+                / OPENING_DIALOGUE_SLIDE_NANOS);
+        int totalWidth = Math.min(650, viewportWidth - 24);
+        int portraitSize = Math.min(136, totalWidth / 4);
+        int panelX = (viewportWidth - totalWidth) / 2;
+        int slideY = Math.round((1f - progress) * 28);
+        int portraitY = viewportHeight - 28 - portraitSize + slideY;
+        int dialogueX = panelX + portraitSize - 1;
+        int dialogueY = portraitY + 9;
+        int dialogueHeight = portraitSize - 18;
+        int dialogueWidth = totalWidth - portraitSize + 1;
+
+        Graphics2D ui = (Graphics2D) graphics.create();
+        ui.setComposite(AlphaComposite.SrcOver.derive(progress));
+        ui.setColor(new Color(0, 0, 0, 110));
+        ui.fillRect(panelX + 6, portraitY + 7, totalWidth, portraitSize);
+
+        ui.setColor(new Color(14, 20, 34, 248));
+        ui.fillRect(dialogueX, dialogueY, dialogueWidth, dialogueHeight);
+        ui.setColor(new Color(199, 157, 83));
+        ui.drawRect(dialogueX, dialogueY, dialogueWidth - 1, dialogueHeight - 1);
+
+        ui.setColor(new Color(25, 32, 45));
+        ui.fillRect(panelX, portraitY, portraitSize, portraitSize);
+        ui.setColor(new Color(222, 181, 104));
+        ui.drawRect(panelX, portraitY, portraitSize - 1, portraitSize - 1);
+        Image portrait = player.getPortrait();
+        if (portrait != null) {
+            int faceSize = portraitSize - 20;
+            ui.drawImage(portrait, panelX + 10, portraitY + 10,
+                    faceSize, faceSize, null);
+        }
+
+        ui.setFont(new Font("Monospaced", Font.BOLD, 13));
+        ui.setColor(new Color(226, 190, 118));
+        ui.drawString("YOU", dialogueX + 22, dialogueY + 23);
+        ui.setColor(new Color(117, 129, 151));
+        ui.drawLine(dialogueX + 22, dialogueY + 31,
+                dialogueX + dialogueWidth - 20, dialogueY + 31);
+
+        String line = OPENING_DIALOGUE[openingDialogueLineIndex];
+        long lineElapsed = Math.max(0, now - openingDialogueLineStartedAtNanos);
+        int visibleCharacters = openingDialogueLineRevealed ? line.length()
+                : (int) Math.min(line.length(), lineElapsed / OPENING_TEXT_CHARACTER_NANOS);
+        drawWrappedDialogueText(ui, line.substring(0, visibleCharacters),
+                dialogueX + 22, dialogueY + 55, dialogueWidth - 44);
+
+        ui.setFont(new Font("Monospaced", Font.PLAIN, 10));
+        ui.setColor(new Color(192, 177, 143));
+        String prompt = "E / SPACE / CLICK  -  CONTINUE";
+        FontMetrics promptMetrics = ui.getFontMetrics();
+        ui.drawString(prompt, dialogueX + dialogueWidth - promptMetrics.stringWidth(prompt) - 16,
+                dialogueY + dialogueHeight - 12);
+        ui.dispose();
+    }
+
+    private void drawWrappedDialogueText(Graphics2D graphics, String text,
+            int x, int y, int maxWidth) {
+        graphics.setFont(new Font("Monospaced", Font.PLAIN, 16));
+        graphics.setColor(new Color(244, 241, 231));
+        FontMetrics metrics = graphics.getFontMetrics();
+        StringBuilder row = new StringBuilder();
+        int rowNumber = 0;
+        for (String word : text.split(" ")) {
+            String candidate = row.length() == 0 ? word : row + " " + word;
+            if (row.length() > 0 && metrics.stringWidth(candidate) > maxWidth) {
+                graphics.drawString(row.toString(), x, y + rowNumber++ * 21);
+                row.setLength(0);
+                row.append(word);
+            } else {
+                if (row.length() > 0) {
+                    row.append(' ');
+                }
+                row.append(word);
+            }
+        }
+        if (row.length() > 0 && rowNumber < 2) {
+            graphics.drawString(row.toString(), x, y + rowNumber * 21);
+        }
     }
 
     private void drawPuzzlePaperOverlay(Graphics2D g, Furniture note) {
@@ -1507,7 +1804,7 @@ public class GamePanel extends JPanel implements ActionListener {
     }
 
     private void drawShapeCluePaper(Graphics2D g, Furniture note,
-                                    int panelX, int panelY, int panelWidth, int panelHeight) {
+            int panelX, int panelY, int panelWidth, int panelHeight) {
         java.awt.Image shapeImage = AssetLoader.load(
                 "images/puzzle/" + note.getPuzzleShape() + ".png");
         int contentCenterX = panelX + panelWidth / 2;
@@ -1530,7 +1827,7 @@ public class GamePanel extends JPanel implements ActionListener {
     }
 
     private void drawShapeGuidePaper(Graphics2D g, Furniture note,
-                                     int panelX, int panelY, int panelWidth) {
+            int panelX, int panelY, int panelWidth) {
         g.setColor(new Color(118, 47, 42));
         g.setFont(new Font("Monospaced", Font.BOLD, 19));
         drawCentered(g, "BACK EXIT SHAPE ORDER", panelY + 73);
@@ -1568,7 +1865,22 @@ public class GamePanel extends JPanel implements ActionListener {
     }
 
     private void drawWakeFade(Graphics2D g) {
-        if (state != PLAYING || wakeFadeStartedAtNanos == 0) {
+        if (state != PLAYING) {
+            return;
+        }
+
+        if (openingSequenceStartedAtNanos != 0) {
+            long openingElapsed = System.nanoTime() - openingSequenceStartedAtNanos;
+            if (openingElapsed < OPENING_FADE_DURATION_NANOS) {
+                float openingProgress = Math.max(0f,
+                        (float) openingElapsed / OPENING_FADE_DURATION_NANOS);
+                int openingAlpha = Math.round(255 * (1f - openingProgress));
+                g.setColor(new Color(0, 0, 0, openingAlpha));
+                g.fillRect(0, 0, viewportWidth, viewportHeight);
+            }
+        }
+
+        if (wakeFadeStartedAtNanos == 0) {
             return;
         }
 
@@ -1577,7 +1889,6 @@ public class GamePanel extends JPanel implements ActionListener {
             wakeFadeStartedAtNanos = 0;
             return;
         }
-
         float progress = Math.max(0f, (float) elapsed / WAKE_FADE_DURATION_NANOS);
         int alpha = Math.round(255 * (1f - progress));
         g.setColor(new Color(0, 0, 0, alpha));
@@ -1616,7 +1927,7 @@ public class GamePanel extends JPanel implements ActionListener {
     // A small "E" key icon that floats above the player's head
     // whenever there is furniture close enough to interact with.
     private void drawInteractPrompt(Graphics2D g) {
-        if (playerHidden || !player.getMessage().equals("")) {
+        if (openingSequenceActive || playerHidden || !player.getMessage().equals("")) {
             return; // hide it while a message is on screen
         }
         if (player.findNearestFurniture() == null && player.findNearestKey() == null
@@ -1648,6 +1959,31 @@ public class GamePanel extends JPanel implements ActionListener {
         g.fillRect(0, 0, viewportWidth, viewportHeight);
     }
 
+    private void drawCaretakerWarning(Graphics2D graphics) {
+        if (playerHidden || playerCaught || caretaker == null
+                || !caretakerRoomKey.equals(currentKey)) {
+            return;
+        }
+        float intensity = caretaker.getWarningIntensity(player);
+        if (intensity <= 0f) {
+            return;
+        }
+
+        float radius = (float) Math.hypot(viewportWidth / 2.0, viewportHeight / 2.0);
+        float[] fractions = { 0f, 0.65f, 1f };
+        Color[] colors = {
+            new Color(90, 0, 0, 0),
+            new Color(90, 0, 0, 0),
+            new Color(90, 0, 0, 175)
+        };
+        Graphics2D warning = (Graphics2D) graphics.create();
+        warning.setComposite(AlphaComposite.SrcOver.derive(0.4f * intensity));
+        warning.setPaint(new RadialGradientPaint(new Point2D.Float(
+                viewportWidth / 2f, viewportHeight / 2f), radius, fractions, colors));
+        warning.fillRect(0, 0, viewportWidth, viewportHeight);
+        warning.dispose();
+    }
+
     // Dark overlay with a soft beam of light in the direction the player faces.
     private void drawDarkness(Graphics2D g, int offsetX, int offsetY) {
         int width = viewportWidth;
@@ -1665,7 +2001,7 @@ public class GamePanel extends JPanel implements ActionListener {
         float radius = 160f;
         float beamAngle = player.getFacing() == Player.UP ? 90f
                 : player.getFacing() == Player.DOWN ? 270f
-                : player.getFacing() == Player.LEFT ? 180f : 0f;
+                        : player.getFacing() == Player.LEFT ? 180f : 0f;
         Shape beam = new Arc2D.Float((float) center.getX() - radius,
                 (float) center.getY() - radius, radius * 2, radius * 2,
                 beamAngle - 35f, 70f, Arc2D.PIE);
@@ -1756,7 +2092,7 @@ public class GamePanel extends JPanel implements ActionListener {
         if (staminaRatio > 0) {
             g.setColor(staminaRatio <= 0.25 ? new Color(220, 72, 76)
                     : staminaRatio <= 0.5 ? new Color(238, 190, 70)
-                    : new Color(80, 196, 128));
+                            : new Color(80, 196, 128));
             g.fillRect(65, staminaY + 1, (int) (144 * staminaRatio), 8);
         }
         g.setColor(new Color(100, 100, 170));
@@ -1804,8 +2140,6 @@ public class GamePanel extends JPanel implements ActionListener {
         if (message.equals("")) {
             return;
         }
-        g.setColor(new Color(10, 10, 30, 215));
-        g.fillRect(120, viewportHeight - 56, viewportWidth - 240, 40);
         g.setColor(Color.WHITE);
         g.setFont(new Font("Monospaced", Font.BOLD, 16));
         drawCentered(g, message, viewportHeight - 30);
