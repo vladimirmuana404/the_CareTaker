@@ -50,6 +50,10 @@ public class Room {
     public void addSolid(String file, int col, int row, int w, int h, String text) {
         furniture.add(new Furniture(file, col, row, w, h, true, false, text));
     }
+    public void addTabletopClock(int col, int row) {
+        furniture.add(new Furniture("tabletop_clock.png", col, row, 1, 1,
+                false, false, "This clock is broken. Its hands are stuck at 12:46."));
+    }
     public void addHideable(String file, int col, int row, int w, int h, String text) {
         furniture.add(new Furniture(file, col, row, w, h, true, true, text));
     }

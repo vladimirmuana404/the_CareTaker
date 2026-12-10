@@ -16,6 +16,9 @@ public class KeyHandler implements KeyListener {
     private boolean advanceDown;
     private boolean escapeDown;
     public int inventorySlotPressed = -1;
+    public int keypadDigitPressed = -1;
+    public boolean keypadBackspacePressed;
+    public boolean keypadEnterPressed;
     public boolean menuUp, menuDown, confirmPressed, backPressed;
 
     public void keyPressed(KeyEvent e) {
@@ -37,6 +40,8 @@ public class KeyHandler implements KeyListener {
             advancePressed = true;
             advanceDown = true;
         }
+        if (code >= KeyEvent.VK_0 && code <= KeyEvent.VK_9)
+            keypadDigitPressed = code - KeyEvent.VK_0;
         if (code >= KeyEvent.VK_1 && code <= KeyEvent.VK_4)
             inventorySlotPressed = code - KeyEvent.VK_1;
         if (code == KeyEvent.VK_F)
@@ -55,6 +60,10 @@ public class KeyHandler implements KeyListener {
             menuDown = true;
         if (code == KeyEvent.VK_ENTER || code == KeyEvent.VK_SPACE || code == KeyEvent.VK_E)
             confirmPressed = true;
+        if (code == KeyEvent.VK_BACK_SPACE)
+            keypadBackspacePressed = true;
+        if (code == KeyEvent.VK_ENTER)
+            keypadEnterPressed = true;
         if (code == KeyEvent.VK_ESCAPE && !escapeDown) {
             backPressed = true;
             escapeDown = true;

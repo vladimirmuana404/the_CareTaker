@@ -365,7 +365,7 @@ public class Player extends GameObject {
         double nearestDistance = 99999;
 
         for (Furniture f : furniture) {
-            if ((f.isSolid() || f.isDroppedItemAvailable()
+            if ((f.isSolid() || f.isTabletopClock() || f.isDroppedItemAvailable()
                     || f.hasAvailableFlashlight() || f.hasAvailableBaseballBat())
                     && reach.intersects(f.getBounds())) {
                 double distance = Math.hypot(f.getX() + f.getWidth() / 2 - getX(),

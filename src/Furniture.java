@@ -35,6 +35,7 @@ public class Furniture extends GameObject implements Interactable {
     private boolean shapeGuide;
     private boolean puzzleDiscovered;
     private Image puzzlePaperImage;
+    private boolean tabletopClock;
 
     // Position and size are given in TILES, then converted to pixels.
     public Furniture(String spriteFile, int col, int row, int widthInTiles, int heightInTiles,
@@ -96,6 +97,13 @@ public class Furniture extends GameObject implements Interactable {
         } else {
             // ASSET LINK: furniture pictures live in assets/images/furniture/
             setSprite(AssetLoader.load("images/furniture/" + spriteFile));
+            if ("tabletop_clock.png".equals(spriteFile)) {
+                tabletopClock = true;
+                int clockSize = TileMap.TILE_SIZE / 2;
+                setSpriteBox(clockSize, clockSize,
+                        (getWidth() - clockSize) / 2,
+                        (getHeight() - clockSize) / 2 - 16);
+            }
         }
     }
 
@@ -163,6 +171,7 @@ public class Furniture extends GameObject implements Interactable {
     public String getDroppedDoorId() { return droppedDoorId; }
     public boolean isPuzzleNote() { return shapeGuide || puzzleShape != null; }
     public boolean isShapeGuide() { return shapeGuide; }
+    public boolean isTabletopClock() { return tabletopClock; }
     public boolean isScratchedPaper() { return puzzleShape != null; }
     public boolean isPuzzleDiscovered() { return puzzleDiscovered; }
     public String getPuzzleShape() { return puzzleShape; }

@@ -65,11 +65,18 @@ public class GamePanel extends JPanel implements ActionListener {
     private House house = new House();
     private Room room; // the room the player is in right now
     private String currentKey; // key of that room, e.g. "bedroom1"
+    private static final boolean CARETAKER_ENABLED = true;
     private HashSet<String> visitedRooms = new HashSet<String>();
     private Caretaker caretaker;
     private String caretakerRoomKey;
     private boolean playerHidden;
     private boolean puzzleDialogOpen;
+    private boolean frontExitKeypadOpen;
+    private String frontExitPin = "";
+    private String frontExitKeypadStatus = "Enter 4-digit PIN";
+    private long frontExitWrongPinUntilNanos;
+    private final Image frontExitKeypadImage =
+            AssetLoader.load("images/doors/digital_lock_black_screen.png");
     private Furniture activePuzzleNote;
     private Furniture hidingSpot;
     private int hideReturnX;
@@ -135,7 +142,9 @@ public class GamePanel extends JPanel implements ActionListener {
         visitedRooms.add("living");
         Room caretakerHome = house.getRoom(House.CARETAKER_HOME_ROOM);
         house.unlockDoor(House.CARETAKER_HOME_DOOR_ID);
-        caretaker = new Caretaker(caretakerHome.getCaretakerCol(), caretakerHome.getCaretakerRow());
+        caretaker = CARETAKER_ENABLED
+                ? new Caretaker(caretakerHome.getCaretakerCol(), caretakerHome.getCaretakerRow())
+                : null;
         caretakerRoomKey = caretakerHome.getKey();
         playerHidden = false;
         hideSearchUntilNanos = 0;
@@ -278,9 +287,11 @@ public class GamePanel extends JPanel implements ActionListener {
             for (String visitedRoom : visitedRooms) {
                 data.setProperty("rooms.visited." + visitedIndex++, visitedRoom);
             }
-            data.setProperty("caretaker.room", caretakerRoomKey);
-            data.setProperty("caretaker.x", Integer.toString(caretaker.getX()));
-            data.setProperty("caretaker.y", Integer.toString(caretaker.getY()));
+            if (caretaker != null) {
+                data.setProperty("caretaker.room", caretakerRoomKey);
+                data.setProperty("caretaker.x", Integer.toString(caretaker.getX()));
+                data.setProperty("caretaker.y", Integer.toString(caretaker.getY()));
+            }
 
             HashSet<String> unlockedDoors = new HashSet<String>();
             String[] roomKeys = House.getRoomKeys();
@@ -513,16 +524,21 @@ public class GamePanel extends JPanel implements ActionListener {
         visitedRooms.add("living");
         visitedRooms.add(roomKey);
         Room caretakerRoom = house.getRoom(restoredCaretakerRoom);
-        caretaker = new Caretaker(caretakerRoom.getCaretakerCol(), caretakerRoom.getCaretakerRow());
-        caretakerRoomKey = restoredCaretakerRoom;
-        if (data.containsKey("caretaker.x") && data.containsKey("caretaker.y")) {
-            if (restoredCaretakerX + caretaker.getWidth() > caretakerRoom.getMap().getCols() * TileMap.TILE_SIZE
-                    || restoredCaretakerY + caretaker.getHeight() > caretakerRoom.getMap().getRows()
-                            * TileMap.TILE_SIZE) {
-                throw new IllegalArgumentException("Saved caretaker position is outside the room.");
+        if (CARETAKER_ENABLED) {
+            caretaker = new Caretaker(caretakerRoom.getCaretakerCol(), caretakerRoom.getCaretakerRow());
+            caretakerRoomKey = restoredCaretakerRoom;
+            if (data.containsKey("caretaker.x") && data.containsKey("caretaker.y")) {
+                if (restoredCaretakerX + caretaker.getWidth() > caretakerRoom.getMap().getCols() * TileMap.TILE_SIZE
+                        || restoredCaretakerY + caretaker.getHeight() > caretakerRoom.getMap().getRows()
+                                * TileMap.TILE_SIZE) {
+                    throw new IllegalArgumentException("Saved caretaker position is outside the room.");
+                }
+                caretaker.setX(restoredCaretakerX);
+                caretaker.setY(restoredCaretakerY);
             }
-            caretaker.setX(restoredCaretakerX);
-            caretaker.setY(restoredCaretakerY);
+        } else {
+            caretaker = null;
+            caretakerRoomKey = null;
         }
         player.setGender(gender);
         loadRoom(roomKey, null);
@@ -831,6 +847,11 @@ public class GamePanel extends JPanel implements ActionListener {
             return;
         }
 
+        if (frontExitKeypadOpen) {
+            updateFrontExitKeypad();
+            return;
+        }
+
         if (puzzleDialogOpen) {
             if (keys.interactPressed || keys.backPressed) {
                 keys.interactPressed = false;
@@ -953,7 +974,8 @@ public class GamePanel extends JPanel implements ActionListener {
             setSprintingSoundActive(false);
         }
         updateCaretaker();
-        if (!playerHidden && caretakerRoomKey.equals(currentKey)
+        if (!playerHidden && caretaker != null && caretakerRoomKey != null
+                && caretakerRoomKey.equals(currentKey)
                 && caretaker.getBounds().intersects(player.getBounds())
                 && caretaker.isChasingPlayer()) {
             player.loseHeart();
@@ -1369,6 +1391,96 @@ public class GamePanel extends JPanel implements ActionListener {
         return count;
     }
 
+    private void updateFrontExitKeypad() {
+        if (frontExitWrongPinUntilNanos != 0
+                && System.nanoTime() >= frontExitWrongPinUntilNanos) {
+            frontExitWrongPinUntilNanos = 0;
+            frontExitKeypadStatus = "Enter 4-digit PIN";
+        }
+
+        if (keys.interactPressed) {
+            keys.interactPressed = false;
+            frontExitKeypadOpen = false;
+            frontExitPin = "";
+            frontExitKeypadStatus = "Enter 4-digit PIN";
+            frontExitWrongPinUntilNanos = 0;
+            return;
+        }
+
+        if (keys.backPressed) {
+            keys.backPressed = false;
+            frontExitKeypadOpen = false;
+            frontExitPin = "";
+            return;
+        }
+
+        if (keys.keypadDigitPressed >= 0) {
+            if (frontExitPin.length() < 4) {
+                frontExitPin += Integer.toString(keys.keypadDigitPressed);
+            }
+            keys.keypadDigitPressed = -1;
+        }
+        if (keys.keypadBackspacePressed) {
+            if (!frontExitPin.isEmpty()) {
+                frontExitPin = frontExitPin.substring(0, frontExitPin.length() - 1);
+            }
+            keys.keypadBackspacePressed = false;
+        }
+        if (keys.keypadEnterPressed) {
+            keys.keypadEnterPressed = false;
+            if (House.FRONT_EXIT_CODE.equals(frontExitPin)) {
+                house.unlockDoor(House.FRONT_EXIT_DOOR_ID);
+                emitNoise(NoiseSystem.Type.DOOR_UNLOCK);
+                frontExitKeypadOpen = false;
+                frontExitPin = "";
+                player.showMessage("The front exit keypad accepts the PIN.");
+            } else {
+                frontExitKeypadStatus = frontExitPin.length() == 4
+                        ? "Wrong PIN" : "Enter 4-digit PIN";
+                frontExitPin = "";
+                if ("Wrong PIN".equals(frontExitKeypadStatus)) {
+                    frontExitWrongPinUntilNanos = System.nanoTime() + 1_000_000_000L;
+                }
+            }
+        }
+    }
+
+    private void drawFrontExitKeypad(Graphics2D g) {
+        int panelWidth = 480;
+        int panelHeight = 395;
+        int panelX = viewportWidth / 2 - panelWidth / 2;
+        int panelY = viewportHeight / 2 - panelHeight / 2;
+
+        g.setColor(new Color(0, 0, 0, 190));
+        g.fillRect(0, 0, viewportWidth, viewportHeight);
+        if (frontExitKeypadImage != null) {
+            g.drawImage(frontExitKeypadImage, panelX, panelY,
+                    panelWidth, panelHeight, null);
+        }
+
+        g.setFont(new Font("Monospaced", Font.BOLD, 34));
+        g.setColor(new Color(57, 255, 74));
+        FontMetrics digitsFont = g.getFontMetrics();
+        String display = frontExitPin.isEmpty()
+                ? "0000" : (frontExitPin + "0000").substring(0, 4);
+        int[] digitXs = { panelX + 132, panelX + 198, panelX + 264, panelX + 330 };
+        int digitY = panelY + 160;
+        for (int i = 0; i < display.length(); i++) {
+            String digit = display.substring(i, i + 1);
+            int digitX = digitXs[i] - digitsFont.stringWidth(digit) / 2;
+            g.drawString(digit, digitX, digitY);
+        }
+
+        if ("Wrong PIN".equals(frontExitKeypadStatus)) {
+            g.setFont(new Font("Monospaced", Font.BOLD, 16));
+            g.setColor(new Color(255, 190, 90));
+            FontMetrics statusFont = g.getFontMetrics();
+            g.drawString("Wrong PIN",
+                    panelX + panelWidth / 2 - statusFont.stringWidth("Wrong PIN") / 2,
+                    panelY + panelHeight - 24);
+        }
+    }
+
     private boolean hasDiscoveredShapeGuide() {
         for (Furniture item : house.getRoom(House.START_ROOM).getFurniture()) {
             if (item.isShapeGuide() && item.isPuzzleDiscovered()) {
@@ -1427,6 +1539,12 @@ public class GamePanel extends JPanel implements ActionListener {
 
             if (House.PUZZLE_EXIT_DOOR_ID.equals(d.getDoorId())) {
                 enterFirstExitCode();
+                return true;
+            }
+            if (House.FRONT_EXIT_DOOR_ID.equals(d.getDoorId())) {
+                frontExitPin = "";
+                frontExitKeypadStatus = "Enter 4-digit PIN";
+                frontExitKeypadOpen = true;
                 return true;
             }
 
@@ -1524,6 +1642,8 @@ public class GamePanel extends JPanel implements ActionListener {
                     if (player.getMessage().equals("")) {
                         player.showMessage(House.PUZZLE_EXIT_DOOR_ID.equals(d.getDoorId())
                                 ? "Press E to enter the Back Exit code."
+                                : House.FRONT_EXIT_DOOR_ID.equals(d.getDoorId())
+                                ? "Press E to use the Front Exit keypad."
                                 : "Select its key, then press E to unlock this door.");
                     }
                 } else if (d.isExit()) {
@@ -1578,10 +1698,10 @@ public class GamePanel extends JPanel implements ActionListener {
         }
         drawWorldScene(g2, offsetX, offsetY, openingElapsed);
 
-        if (!player.hasFlashlight()) {
-            drawBlackout(g2);
-        } else if (darknessOn) {
-            if (player.isFlashlightOn()) {
+        boolean caretakerPresent = caretaker != null && caretakerRoomKey != null
+                && caretakerRoomKey.equals(currentKey);
+        if (darknessOn) {
+            if (player.hasFlashlight() && player.isFlashlightOn() || caretakerPresent) {
                 drawDarkness(g2, offsetX, offsetY);
             } else {
                 drawBlackout(g2);
@@ -1611,6 +1731,9 @@ public class GamePanel extends JPanel implements ActionListener {
         }
         if (puzzleDialogOpen && activePuzzleNote != null) {
             drawPuzzlePaperOverlay(g2, activePuzzleNote);
+        }
+        if (frontExitKeypadOpen) {
+            drawFrontExitKeypad(g2);
         }
         g2.dispose();
     }
@@ -1984,7 +2107,7 @@ public class GamePanel extends JPanel implements ActionListener {
         warning.dispose();
     }
 
-    // Dark overlay with a soft beam of light in the direction the player faces.
+    // Keep the player's flashlight beam and add the Caretaker's warm lantern pool.
     private void drawDarkness(Graphics2D g, int offsetX, int offsetY) {
         int width = viewportWidth;
         int height = viewportHeight;
@@ -1996,15 +2119,9 @@ public class GamePanel extends JPanel implements ActionListener {
             darknessOverlay = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         }
 
-        Point2D center = new Point2D.Float(offsetX + player.getX() + player.getWidth() / 2,
-                offsetY + player.getY() + player.getHeight() / 2);
-        float radius = 160f;
-        float beamAngle = player.getFacing() == Player.UP ? 90f
-                : player.getFacing() == Player.DOWN ? 270f
-                        : player.getFacing() == Player.LEFT ? 180f : 0f;
-        Shape beam = new Arc2D.Float((float) center.getX() - radius,
-                (float) center.getY() - radius, radius * 2, radius * 2,
-                beamAngle - 35f, 70f, Arc2D.PIE);
+        boolean flashlightOn = player.hasFlashlight() && player.isFlashlightOn();
+        boolean caretakerPresent = caretaker != null && caretakerRoomKey != null
+            && caretakerRoomKey.equals(currentKey);
 
         Graphics2D overlay = darknessOverlay.createGraphics();
         overlay.setComposite(AlphaComposite.Src);
@@ -2012,26 +2129,74 @@ public class GamePanel extends JPanel implements ActionListener {
         overlay.fillRect(0, 0, width, height);
         overlay.setComposite(AlphaComposite.DstOut);
 
-        Point2D characterCenter = new Point2D.Float(
+        if (flashlightOn) {
+            Point2D playerCenter = new Point2D.Float(
                 offsetX + player.getX() + player.getWidth() / 2,
                 offsetY + player.getY() + player.getHeight()
-                        - GameObject.CHARACTER_SIZE * 15 / 16 + GameObject.CHARACTER_SIZE / 2);
-        float[] characterFractions = { 0f, 0.65f, 1f };
-        Color[] characterColors = {
-                new Color(0, 0, 0, 230), new Color(0, 0, 0, 180), new Color(0, 0, 0, 0)
-        };
-        overlay.setPaint(new RadialGradientPaint(characterCenter, 42f,
-                characterFractions, characterColors));
-        overlay.fillRect(0, 0, width, height);
+                    - GameObject.CHARACTER_SIZE * 15 / 16
+                    + GameObject.CHARACTER_SIZE / 2);
+            float beamRadius = 160f;
+            float beamAngle = player.getFacing() == Player.UP ? 90f
+                : player.getFacing() == Player.DOWN ? 270f
+                    : player.getFacing() == Player.LEFT ? 180f : 0f;
+            Shape beam = new Arc2D.Float((float) playerCenter.getX() - beamRadius,
+                (float) playerCenter.getY() - beamRadius, beamRadius * 2, beamRadius * 2,
+                beamAngle - 35f, 70f, Arc2D.PIE);
 
-        overlay.setClip(beam);
-        float[] fractions = { 0f, 0.7f, 1f };
-        Color[] colors = { new Color(0, 0, 0, 255), new Color(0, 0, 0, 150), new Color(0, 0, 0, 0) };
-        overlay.setPaint(new RadialGradientPaint(center, radius, fractions, colors));
-        overlay.fillRect(0, 0, width, height);
+            float[] characterFractions = { 0f, 0.65f, 1f };
+            Color[] characterColors = {
+                new Color(0, 0, 0, 230), new Color(0, 0, 0, 180),
+                new Color(0, 0, 0, 0)
+            };
+            overlay.setPaint(new RadialGradientPaint(playerCenter, 42f,
+                characterFractions, characterColors));
+            overlay.fillRect(0, 0, width, height);
+
+            overlay.setClip(beam);
+            float[] beamFractions = { 0f, 0.7f, 1f };
+            Color[] beamColors = {
+                new Color(0, 0, 0, 255), new Color(0, 0, 0, 150),
+                new Color(0, 0, 0, 0)
+            };
+            overlay.setPaint(new RadialGradientPaint(playerCenter, beamRadius,
+                beamFractions, beamColors));
+            overlay.fillRect(0, 0, width, height);
+            overlay.setClip(null);
+        }
+
+        Point2D caretakerCenter = null;
+        float caretakerRadius = 68f;
+        float[] caretakerFractions = { 0f, 0.35f, 0.72f, 1f };
+        Color[] caretakerMask = {
+            new Color(0, 0, 0, 250), new Color(0, 0, 0, 225),
+            new Color(0, 0, 0, 145), new Color(0, 0, 0, 0)
+        };
+        if (caretakerPresent) {
+            int caretakerSpriteHeight = GameObject.CHARACTER_SIZE * 3 / 2;
+            caretakerCenter = new Point2D.Float(
+                offsetX + caretaker.getX() + caretaker.getWidth() / 2f,
+                offsetY + caretaker.getY() + caretaker.getHeight()
+                    - caretakerSpriteHeight * 15 / 16
+                    + caretakerSpriteHeight / 2f);
+            overlay.setPaint(new RadialGradientPaint(caretakerCenter, caretakerRadius,
+                caretakerFractions, caretakerMask));
+            overlay.fillRect(0, 0, width, height);
+        }
         overlay.dispose();
 
         g.drawImage(darknessOverlay, 0, 0, null);
+
+        if (caretakerPresent) {
+            Graphics2D glow = (Graphics2D) g.create();
+            Color[] warmGlow = {
+                new Color(255, 190, 92, 48), new Color(255, 181, 78, 35),
+                new Color(255, 170, 64, 13), new Color(255, 170, 64, 0)
+            };
+            glow.setPaint(new RadialGradientPaint(caretakerCenter, caretakerRadius,
+                caretakerFractions, warmGlow));
+            glow.fillRect(0, 0, width, height);
+            glow.dispose();
+        }
     }
 
     // HUD layout from the concept art.

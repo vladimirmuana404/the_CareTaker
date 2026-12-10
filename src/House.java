@@ -19,6 +19,8 @@ public class House {
     public static final String CARETAKER_HOME_DOOR_ID = "living_bedroom2";
     public static final String PUZZLE_EXIT_DOOR_ID = "living_back_exit";
     public static final String PUZZLE_EXIT_CODE = "4729";
+    public static final String FRONT_EXIT_DOOR_ID = "hallway_front_exit";
+    public static final String FRONT_EXIT_CODE = "1246";
     public static final int PUZZLE_PAPER_COUNT = 4;
     private static final String[] ROOM_KEYS = {
             "bedroom1", "living", "bedroom2", "bathroom", "hallway",
@@ -109,6 +111,7 @@ public class House {
             r.addSolid("tv_stand.png", 9, 1, 2, 1,
                     "A TV that only shows static.");
             r.addSolid("bookshelf.png", 12, 1, 2, 1, "Books about the house's history.");
+            r.addTabletopClock(12, 1);
             r.addSolid("plant.png", 5, 1, 1, 1, "A dried-out plant.");
             r.addSolid("plant.png", 14, 8, 1, 1, "A plant that is somehow still alive.");
             r.addSolid("plant.png", 1, 8, 1, 1, "A wilted plant.");

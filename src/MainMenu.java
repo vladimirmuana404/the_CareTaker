@@ -1,13 +1,13 @@
+import java.awt.AlphaComposite;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Image;
-import java.awt.AlphaComposite;
 import java.awt.RadialGradientPaint;
 import java.awt.Rectangle;
-import java.awt.geom.Point2D;
 import java.awt.RenderingHints;
+import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 
 // The main menu, character selection, settings and credits screens.
@@ -37,6 +37,7 @@ public class MainMenu {
 
     // ---- SETTINGS (add more here later) ----
     private boolean darknessOn = true;
+    private boolean controlsOpen;
     private String notice = "";
 
     // ---- CREDITS: write your own names here ----
@@ -85,6 +86,7 @@ public class MainMenu {
     public void reset() {
         screen = MAIN;
         selected = 0;
+        controlsOpen = false;
         notice = "";
         clearHover();
     }
@@ -92,6 +94,7 @@ public class MainMenu {
     public void showPauseMenu() {
         screen = PAUSE;
         selected = 0;
+        controlsOpen = false;
         clearHover();
     }
 
@@ -185,7 +188,11 @@ public class MainMenu {
         g.setColor(new Color(235, 220, 220));
         drawCentered(g, screen == SETTINGS ? "SETTINGS" : "PAUSED",
                 w / 2, Math.round(h * 0.31f));
-        drawListButtons(g, screen == SETTINGS ? getSettingsItems() : pauseItems, w, h);
+        if (screen == SETTINGS && controlsOpen) {
+            drawControlsView(g, w, h);
+        } else {
+            drawListButtons(g, screen == SETTINGS ? getSettingsItems() : pauseItems, w, h);
+        }
     }
 
     private String updateMain(KeyHandler keys) {
@@ -204,12 +211,18 @@ public class MainMenu {
     }
 
     private void updateSettings(KeyHandler keys) {
-        moveSelection(keys, 2);
+        moveSelection(keys, getSettingsItems().length);
         if (keys.confirmPressed) {
             activateSelection();
         }
         if (keys.backPressed) {
-            returnFromSettings();
+            if (controlsOpen) {
+                controlsOpen = false;
+                selected = 1;
+                clearHover();
+            } else {
+                returnFromSettings();
+            }
         }
     }
 
@@ -238,12 +251,14 @@ public class MainMenu {
         settingsReturnSelection = selected;
         screen = SETTINGS;
         selected = 0;
+        controlsOpen = false;
         clearHover();
     }
 
     private void returnFromSettings() {
         screen = settingsReturnScreen;
         selected = settingsReturnSelection;
+        controlsOpen = false;
         clearHover();
     }
 
@@ -272,8 +287,18 @@ public class MainMenu {
             }
             goBackToMain(0);
         } else if (screen == SETTINGS) {
-            if (selected == 0) {
+            if (controlsOpen) {
+                if (selected == getSettingsItems().length - 1) {
+                    controlsOpen = false;
+                    selected = 1;
+                    clearHover();
+                }
+            } else if (selected == 0) {
                 darknessOn = !darknessOn;
+            } else if (selected == 1) {
+                controlsOpen = true;
+                selected = 0;
+                clearHover();
             } else {
                 returnFromSettings();
             }
@@ -331,6 +356,9 @@ public class MainMenu {
             }
             return -1;
         }
+        if (screen == SETTINGS && controlsOpen) {
+            return getControlsBounds(w, h)[1].contains(x, y) ? 0 : -1;
+        }
 
         Rectangle[] buttons = getListButtonBounds(labels, w, h);
         for (int i = 0; i < buttons.length; i++) {
@@ -346,8 +374,11 @@ public class MainMenu {
     }
 
     private String[] getSettingsItems() {
+        if (controlsOpen) {
+            return new String[] { "BACK" };
+        }
         String state = darknessOn ? "ON" : "OFF";
-        return new String[] { "DARKNESS: " + state, "BACK" };
+        return new String[] { "DARKNESS: " + state, "CONTROLS", "BACK" };
     }
 
     // ---------------------------------------------------------------- drawing
@@ -376,7 +407,11 @@ public class MainMenu {
         } else if (screen == GENDER) {
             drawGenderPreviews(g, w, h);
         } else if (screen == SETTINGS) {
-            drawListButtons(g, getSettingsItems(), w, h);
+            if (controlsOpen) {
+                drawControlsView(g, w, h);
+            } else {
+                drawListButtons(g, getSettingsItems(), w, h);
+            }
         } else {
             drawCredits(g, w, h);
         }
@@ -387,10 +422,6 @@ public class MainMenu {
         drawCorner(g, 12, h - 12, 1, -1);
         drawCorner(g, w - 12, h - 12, -1, -1);
 
-        g.setFont(new Font("Monospaced", Font.PLAIN, 12));
-        g.setColor(new Color(150, 150, 160));
-        drawCentered(g, "MOUSE: HOVER + CLICK   W/S: CHOOSE   ENTER: SELECT   ESC: BACK",
-                w / 2 + 130, h - 22);
         if (!notice.isEmpty()) {
             g.setColor(new Color(255, 170, 120));
             drawCentered(g, notice, w / 2 + 130, h - 44);
@@ -619,7 +650,8 @@ public class MainMenu {
                         (h - (int) Math.round(340 * scale)) / Math.max(1, labels.length - 1)));
         int width = Math.max(1, (int) Math.round(270 * scale));
         int height = Math.max(1, (int) Math.round(46 * scale));
-        int firstCenterY = centered
+        boolean centerVertically = centered || screen == SETTINGS;
+        int firstCenterY = centerVertically
                 ? h / 2 - (labels.length - 1) * spacing / 2
                 : Math.round(h * (280f / 576));
         Rectangle[] buttons = new Rectangle[labels.length];
@@ -630,37 +662,84 @@ public class MainMenu {
         return buttons;
     }
 
+    private Rectangle[] getControlsBounds(int w, int h) {
+        double scale = Math.min(w / 768.0, h / 576.0);
+        Rectangle referenceButton = getListButtonBounds(new String[] { "BACK" }, w, h)[0];
+        int infoPaddingY = Math.max(8, (int) Math.round(12 * scale));
+        int rowHeight = Math.max(18, (int) Math.round(30 * scale));
+        int infoHeight = infoPaddingY * 2 + rowHeight * 4;
+        int gap = Math.max(6, (int) Math.round(12 * scale));
+        int groupHeight = infoHeight + gap + referenceButton.height;
+        int infoY = (h - groupHeight) / 2;
+        Rectangle infoBox = new Rectangle(referenceButton.x, infoY,
+                referenceButton.width, infoHeight);
+        Rectangle backButton = new Rectangle(referenceButton.x,
+                infoY + infoHeight + gap, referenceButton.width, referenceButton.height);
+        return new Rectangle[] { infoBox, backButton };
+    }
+
+    private void drawControlsView(Graphics2D g, int w, int h) {
+        double scale = Math.min(w / 768.0, h / 576.0);
+        Rectangle[] bounds = getControlsBounds(w, h);
+        Rectangle infoBox = bounds[0];
+
+        g.setColor(new Color(20, 10, 14, 220));
+        g.fillRect(infoBox.x, infoBox.y, infoBox.width, infoBox.height);
+        g.setColor(new Color(105, 85, 95));
+        g.drawRect(infoBox.x, infoBox.y, infoBox.width - 1, infoBox.height - 1);
+
+        int fontSize = Math.max(1, (int) Math.round(22 * scale));
+        int rowHeight = Math.max(18, (int) Math.round(30 * scale));
+        int paddingY = Math.max(8, (int) Math.round(12 * scale));
+        String[] instructions = {
+            "MOUSE: HOVER + CLICK", "W/S: CHOOSE", "ENTER: SELECT", "ESC: BACK"
+        };
+        g.setFont(getButtonFont(fontSize));
+        FontMetrics metrics = g.getFontMetrics();
+        g.setColor(new Color(235, 220, 220));
+        for (int i = 0; i < instructions.length; i++) {
+            int baseline = infoBox.y + paddingY + metrics.getAscent() + i * rowHeight;
+            drawCentered(g, instructions[i], infoBox.x + infoBox.width / 2, baseline);
+        }
+
+        drawListButton(g, "BACK", 0, bounds[1], scale);
+    }
+
     private void drawListButtons(Graphics2D g, String[] labels, int w, int h) {
         Rectangle[] buttons = getListButtonBounds(labels, w, h);
         double scale = Math.min(w / 768.0, h / 576.0);
+        for (int i = 0; i < labels.length; i++) {
+            drawListButton(g, labels[i], i, buttons[i], scale);
+        }
+    }
+
+    private void drawListButton(Graphics2D g, String label, int index,
+            Rectangle button, double scale) {
         int fontSize = Math.max(1, (int) Math.round(22 * scale));
         int glow = Math.max(1, (int) Math.round(3 * scale));
         double pulse = 0.5 + 0.5 * Math.sin(System.currentTimeMillis() / 120.0);
         g.setFont(getButtonFont(fontSize));
         FontMetrics metrics = g.getFontMetrics();
-        for (int i = 0; i < labels.length; i++) {
-            Rectangle button = buttons[i];
-            int offsetY = getHoverOffset(i, scale);
-            Graphics2D buttonGraphics = (Graphics2D) g.create();
-            buttonGraphics.translate(0, offsetY);
-            buttonGraphics.setColor(new Color(20, 10, 14, 220));
-            buttonGraphics.fillRect(button.x, button.y, button.width, button.height);
-            buttonGraphics.setColor(new Color(105, 85, 95));
+        int offsetY = getHoverOffset(index, scale);
+        Graphics2D buttonGraphics = (Graphics2D) g.create();
+        buttonGraphics.translate(0, offsetY);
+        buttonGraphics.setColor(new Color(20, 10, 14, 220));
+        buttonGraphics.fillRect(button.x, button.y, button.width, button.height);
+        buttonGraphics.setColor(new Color(105, 85, 95));
+        buttonGraphics.drawRect(button.x, button.y, button.width - 1, button.height - 1);
+        if (hovered == index) {
+            buttonGraphics.setColor(new Color(255, 40, 50, 90 + (int) (pulse * 100)));
+            buttonGraphics.drawRect(button.x - glow, button.y - glow,
+                    button.width - 1 + 2 * glow, button.height - 1 + 2 * glow);
+            buttonGraphics.setColor(new Color(230, 50, 60));
             buttonGraphics.drawRect(button.x, button.y, button.width - 1, button.height - 1);
-            if (hovered == i) {
-                buttonGraphics.setColor(new Color(255, 40, 50, 90 + (int) (pulse * 100)));
-                buttonGraphics.drawRect(button.x - glow, button.y - glow,
-                        button.width - 1 + 2 * glow, button.height - 1 + 2 * glow);
-                buttonGraphics.setColor(new Color(230, 50, 60));
-                buttonGraphics.drawRect(button.x, button.y, button.width - 1, button.height - 1);
-            }
-            buttonGraphics.setColor(hovered == i
-                    ? new Color(255, 130, 130) : new Color(235, 220, 220));
-            buttonGraphics.drawString(labels[i],
-                    button.x + (button.width - metrics.stringWidth(labels[i])) / 2,
-                    button.y + (button.height - metrics.getHeight()) / 2 + metrics.getAscent());
-            buttonGraphics.dispose();
         }
+        buttonGraphics.setColor(hovered == index
+                ? new Color(255, 130, 130) : new Color(235, 220, 220));
+        buttonGraphics.drawString(label,
+                button.x + (button.width - metrics.stringWidth(label)) / 2,
+                button.y + (button.height - metrics.getHeight()) / 2 + metrics.getAscent());
+        buttonGraphics.dispose();
     }
 
     private void drawGenderPreviews(Graphics2D g, int w, int h) {
