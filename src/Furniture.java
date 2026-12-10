@@ -1,5 +1,6 @@
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.Polygon;
@@ -27,20 +28,37 @@ public class Furniture extends GameObject implements Interactable {
     private boolean flashlightCollected;
     private boolean baseballBatPickup;
     private boolean baseballBatCollected;
+    private int fuseNumber;
+    private boolean hiddenFuseRevealed;
+    private boolean fuseCollected;
+    private boolean hiddenFuseContainer;
+    private Image fuseImage;
     private String droppedItemType;
     private String droppedDoorId;
+    private int droppedFuseNumber;
     private boolean droppedItemCollected;
     private String puzzleShape;
     private int puzzleNumber;
+    private String clueText;
     private boolean shapeGuide;
     private boolean puzzleDiscovered;
     private Image puzzlePaperImage;
     private boolean tabletopClock;
+    private boolean generator;
 
     // Position and size are given in TILES, then converted to pixels.
     public Furniture(String spriteFile, int col, int row, int widthInTiles, int heightInTiles,
                      boolean solid, boolean hideable, String description) {
         this(spriteFile, col, row, widthInTiles, heightInTiles, solid, hideable, description, null, null);
+    }
+
+    private void drawFuse(Graphics2D g) {
+        int size = TileMap.TILE_SIZE * 2 / 3;
+        int fuseX = getX() + (getWidth() - size) / 2;
+        int fuseY = getY() + (getHeight() - size) / 2;
+        if (fuseImage != null) {
+            g.drawImage(fuseImage, fuseX, fuseY, size, size, null);
+        }
     }
 
     public Furniture(String spriteFile, int col, int row, int widthInTiles, int heightInTiles,
@@ -126,13 +144,67 @@ public class Furniture extends GameObject implements Interactable {
         puzzlePaperImage = AssetLoader.load("images/puzzle/paper.png");
     }
 
+    public Furniture(int col, int row, String clueText) {
+        super(col * TileMap.TILE_SIZE, row * TileMap.TILE_SIZE,
+                TileMap.TILE_SIZE, TileMap.TILE_SIZE);
+        if (clueText == null || clueText.trim().isEmpty()) {
+            throw new IllegalArgumentException("Clue text cannot be empty.");
+        }
+        this.name = "clue paper";
+        this.solid = false;
+        this.hideable = false;
+        this.description = "";
+        this.clueText = clueText;
+        puzzlePaperImage = AssetLoader.load("images/puzzle/paper.png");
+    }
+
+    public Furniture(int col, int row, int fuseNumber) {
+        super(col * TileMap.TILE_SIZE, row * TileMap.TILE_SIZE,
+                TileMap.TILE_SIZE, TileMap.TILE_SIZE);
+        if (fuseNumber < 1 || fuseNumber > GeneratorPuzzle.FUSE_COUNT) {
+            throw new IllegalArgumentException("Unknown fuse number: " + fuseNumber);
+        }
+        this.name = "fuse " + fuseNumber;
+        this.solid = false;
+        this.hideable = false;
+        this.description = "A fuse for the generator.";
+        this.fuseNumber = fuseNumber;
+        hiddenFuseRevealed = true;
+        fuseImage = AssetLoader.load("images/items/fuse.png");
+    }
+
+    public Furniture(String spriteFile, int col, int row, int widthInTiles,
+                     int heightInTiles, String description, int hiddenFuseNumber) {
+        this(spriteFile, col, row, widthInTiles, heightInTiles, true, false,
+                description);
+        if (hiddenFuseNumber < 1 || hiddenFuseNumber > GeneratorPuzzle.FUSE_COUNT) {
+            throw new IllegalArgumentException(
+                    "Unknown hidden fuse number: " + hiddenFuseNumber);
+        }
+        this.fuseNumber = hiddenFuseNumber;
+        hiddenFuseContainer = true;
+        fuseImage = AssetLoader.load("images/items/fuse.png");
+        if ("container.png".equals(spriteFile)) {
+            setSprite(AssetLoader.load("images/items/container.png"));
+        }
+    }
+
     public Furniture(int x, int y, String droppedItemType, String droppedDoorId) {
+        this(x, y, droppedItemType, droppedDoorId, 0);
+    }
+
+    public Furniture(int x, int y, String droppedItemType, String droppedDoorId,
+                     int droppedFuseNumber) {
         super(x, y, "key".equals(droppedItemType) ? 24 : TileMap.TILE_SIZE,
                 "key".equals(droppedItemType) ? 24 : TileMap.TILE_SIZE);
         if (!"flashlight".equals(droppedItemType)
                 && !"baseball_bat".equals(droppedItemType)
                 && !"key".equals(droppedItemType)
-                || "key".equals(droppedItemType) != (droppedDoorId != null)) {
+                && !"fuse".equals(droppedItemType)
+                || "key".equals(droppedItemType) != (droppedDoorId != null)
+                || "fuse".equals(droppedItemType)
+                        && (droppedFuseNumber < 1
+                                || droppedFuseNumber > GeneratorPuzzle.FUSE_COUNT)) {
             throw new IllegalArgumentException("Invalid dropped item.");
         }
         this.name = droppedItemType;
@@ -141,9 +213,14 @@ public class Furniture extends GameObject implements Interactable {
         this.description = "";
         this.droppedItemType = droppedItemType;
         this.droppedDoorId = droppedDoorId;
-        String imageFile = "key".equals(droppedItemType) ? "bedroom_key.png"
-                : droppedItemType + ".png";
-        setSprite(AssetLoader.load("images/items/" + imageFile));
+        this.droppedFuseNumber = droppedFuseNumber;
+        if (!"fuse".equals(droppedItemType)) {
+            String imageFile = "key".equals(droppedItemType) ? "bedroom_key.png"
+                    : droppedItemType + ".png";
+            setSprite(AssetLoader.load("images/items/" + imageFile));
+        } else {
+            fuseImage = AssetLoader.load("images/items/fuse.png");
+        }
         if (!"key".equals(droppedItemType)) {
             int spriteSize = TileMap.TILE_SIZE * 2 / 3;
             setSpriteBox(spriteSize, spriteSize,
@@ -169,10 +246,35 @@ public class Furniture extends GameObject implements Interactable {
     }
     public String getDroppedItemType() { return droppedItemType; }
     public String getDroppedDoorId() { return droppedDoorId; }
-    public boolean isPuzzleNote() { return shapeGuide || puzzleShape != null; }
+    public int getDroppedFuseNumber() { return droppedFuseNumber; }
+    public boolean isDroppedFuse() {
+        return isDroppedItemAvailable() && "fuse".equals(droppedItemType);
+    }
+    public boolean isPuzzleNote() {
+        return shapeGuide || puzzleShape != null || clueText != null;
+    }
     public boolean isShapeGuide() { return shapeGuide; }
     public boolean isTabletopClock() { return tabletopClock; }
     public boolean isScratchedPaper() { return puzzleShape != null; }
+    public boolean isTextClue() { return clueText != null; }
+    public boolean isFusePickup() {
+        return fuseNumber != 0 && hiddenFuseRevealed && !fuseCollected;
+    }
+    public boolean hasHiddenFuse() {
+        return fuseNumber != 0 && !hiddenFuseRevealed && !fuseCollected;
+    }
+    public boolean revealHiddenFuse() {
+        if (!hasHiddenFuse()) {
+            return false;
+        }
+        hiddenFuseRevealed = true;
+        return true;
+    }
+    public int getFuseNumber() { return fuseNumber; }
+    public boolean isFuseCollected() { return fuseCollected; }
+    public boolean isHiddenFuseRevealed() { return hiddenFuseRevealed; }
+    public boolean isGenerator() { return generator; }
+    public void setGenerator() { generator = true; }
     public boolean isPuzzleDiscovered() { return puzzleDiscovered; }
     public String getPuzzleShape() { return puzzleShape; }
     public int getPuzzleNumber() { return puzzleNumber; }
@@ -184,6 +286,9 @@ public class Furniture extends GameObject implements Interactable {
                 guide.append("\n").append(formatPuzzleShape(shape));
             }
             return guide.toString();
+        }
+        if (clueText != null) {
+            return clueText;
         }
         return formatPuzzleShape(puzzleShape) + " = " + puzzleNumber;
     }
@@ -210,11 +315,32 @@ public class Furniture extends GameObject implements Interactable {
                                   boolean savedFlashlightCollected,
                                   boolean savedBaseballCollected,
                                   boolean savedPuzzleDiscovered) {
+        restoreSavedState(savedKeyDoorId, savedKeyRevealed, savedFlashlightCollected,
+                savedBaseballCollected, savedPuzzleDiscovered, false, false);
+    }
+
+    public void restoreSavedState(String savedKeyDoorId, boolean savedKeyRevealed,
+                                  boolean savedFlashlightCollected,
+                                  boolean savedBaseballCollected,
+                                  boolean savedPuzzleDiscovered,
+                                  boolean savedFuseCollected) {
+        restoreSavedState(savedKeyDoorId, savedKeyRevealed, savedFlashlightCollected,
+                savedBaseballCollected, savedPuzzleDiscovered, savedFuseCollected, false);
+    }
+
+    public void restoreSavedState(String savedKeyDoorId, boolean savedKeyRevealed,
+                                  boolean savedFlashlightCollected,
+                                  boolean savedBaseballCollected,
+                                  boolean savedPuzzleDiscovered,
+                                  boolean savedFuseCollected,
+                                  boolean savedHiddenFuseRevealed) {
         if ((savedKeyDoorId != null && !savedKeyDoorId.equals(keyDoorId))
                 || (savedKeyRevealed && savedKeyDoorId == null)
                 || (savedFlashlightCollected && !flashlightPickup)
                 || (savedBaseballCollected && !baseballBatPickup)
-                || (savedPuzzleDiscovered && !isPuzzleNote())) {
+                || (savedPuzzleDiscovered && !isPuzzleNote())
+                || (savedFuseCollected && fuseNumber == 0)
+                || (savedHiddenFuseRevealed && fuseNumber == 0)) {
             throw new IllegalArgumentException("Saved furniture state does not match the room.");
         }
         keyDoorId = savedKeyDoorId;
@@ -222,6 +348,8 @@ public class Furniture extends GameObject implements Interactable {
         flashlightCollected = savedFlashlightCollected;
         baseballBatCollected = savedBaseballCollected;
         puzzleDiscovered = savedPuzzleDiscovered;
+        fuseCollected = savedFuseCollected;
+        hiddenFuseRevealed = savedHiddenFuseRevealed;
     }
 
     private static boolean isKnownPuzzleShape(String shape) {
@@ -235,6 +363,30 @@ public class Furniture extends GameObject implements Interactable {
         }
         keyRevealed = true;
         return true;
+    }
+
+    public int takeFuse() {
+        if (!isFusePickup()) {
+            return 0;
+        }
+        fuseCollected = true;
+        return fuseNumber;
+    }
+
+    public void restoreFuseState(boolean revealed, boolean collected) {
+        if (fuseNumber == 0 || collected && !revealed) {
+            throw new IllegalArgumentException("Saved hidden fuse state is inconsistent.");
+        }
+        hiddenFuseRevealed = revealed;
+        fuseCollected = collected;
+    }
+
+    public int takeDroppedFuseNumber() {
+        if (!isDroppedItemAvailable() || !"fuse".equals(droppedItemType)) {
+            return 0;
+        }
+        droppedItemCollected = true;
+        return droppedFuseNumber;
     }
 
     public Rectangle getKeyBounds() {
@@ -320,8 +472,15 @@ public class Furniture extends GameObject implements Interactable {
             drawPuzzleNote(g);
             return;
         }
-        if (flashlightCollected || baseballBatCollected || droppedItemCollected) {
+        if (flashlightCollected || baseballBatCollected || droppedItemCollected
+                || (fuseCollected && !hiddenFuseContainer)) {
             return;
+        }
+        if (isFusePickup() || "fuse".equals(droppedItemType)) {
+            if ("fuse".equals(droppedItemType)) {
+                drawFuse(g);
+                return;
+            }
         }
         if (!drawSpriteIfAvailable(g)) {
             // PLACEHOLDER: colored box with the furniture name written on it
@@ -334,10 +493,13 @@ public class Furniture extends GameObject implements Interactable {
             g.setColor(Color.BLACK);
             g.drawRect(getX(), getY(), getWidth(), getHeight());
             g.setColor(Color.WHITE);
-            g.setFont(new Font("Monospaced", Font.PLAIN, 11));
+            g.setFont(GameFont.get(Font.PLAIN, 11));
             g.drawString(name, getX() + 4, getY() + 16);
         }
         drawRevealedKey(g);
+        if (isFusePickup()) {
+            drawFuse(g);
+        }
     }
 
     private void drawPuzzleNote(Graphics2D g) {
@@ -366,12 +528,19 @@ public class Furniture extends GameObject implements Interactable {
                     g.drawLine(shapeX + 2, centerY, shapeX + 4, centerY);
                 }
             }
-        } else {
+        } else if (puzzleShape != null) {
             g.setColor(new Color(114, 43, 42));
             drawPuzzleShape(g, puzzleShape, centerX - 6, centerY, 4);
-            g.setFont(new Font("Monospaced", Font.BOLD, 7));
+            g.setFont(GameFont.get(Font.BOLD, 7));
             g.drawString("=", centerX + 1, centerY + 3);
             g.drawString(Integer.toString(puzzleNumber), centerX + 8, centerY + 3);
+        } else {
+            g.setColor(new Color(92, 72, 54));
+            g.setFont(GameFont.get(Font.BOLD, 7));
+            String label = "CLUE";
+            FontMetrics metrics = g.getFontMetrics();
+            g.drawString(label, centerX - metrics.stringWidth(label) / 2,
+                    centerY + 3);
         }
         if (puzzleDiscovered) {
             g.setColor(new Color(80, 120, 74));

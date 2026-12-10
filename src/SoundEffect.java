@@ -28,6 +28,10 @@ public final class SoundEffect {
         start(false);
     }
 
+    public synchronized boolean isPlaying() {
+        return requested;
+    }
+
     public synchronized void startLoop() {
         if (requested && looping) {
             return;

@@ -4,12 +4,12 @@
     {
       "label": "CareTaker: build",
       "type": "shell",
-      "command": "${workspaceFolder}\\CareTaker_V2\\run.bat",
+      "command": "${workspaceFolder}\\run.bat",
       "args": [
         "--build-only"
       ],
       "options": {
-        "cwd": "${workspaceFolder}\\CareTaker_V2"
+        "cwd": "${workspaceFolder}"
       },
       "problemMatcher": []
     }

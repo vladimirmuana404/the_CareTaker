@@ -29,20 +29,27 @@ public class Player extends GameObject {
         private final String doorId;
         private final boolean flashlight;
         private final boolean baseballBat;
+        private final int fuseNumber;
 
-        private InventoryItem(String doorId, boolean flashlight, boolean baseballBat) {
+        private InventoryItem(String doorId, boolean flashlight, boolean baseballBat,
+                              int fuseNumber) {
             this.doorId = doorId;
             this.flashlight = flashlight;
             this.baseballBat = baseballBat;
+            this.fuseNumber = fuseNumber;
         }
 
         public boolean isFlashlight() { return flashlight; }
         public boolean isBaseballBat() { return baseballBat; }
         public boolean isDoorKey() { return doorId != null; }
+        public boolean isFuse() { return fuseNumber != 0; }
         public String getDoorId() { return doorId; }
+        public int getFuseNumber() { return fuseNumber; }
         public String getDisplayName() {
             return flashlight ? "Flashlight"
-                    : baseballBat ? "Baseball bat" : doorId.replace('_', ' ');
+                    : baseballBat ? "Baseball bat"
+                    : isFuse() ? "Fuse " + fuseNumber
+                    : doorId.replace('_', ' ');
         }
     }
 
@@ -88,6 +95,7 @@ public class Player extends GameObject {
     private String message = "";
     private int messageTimer = 0;      // frames left before the message disappears
     private String foundDoorKey;
+    private int foundFuseNumber;
 
     public Player(KeyHandler keys) {
         super(0, 0, 28, 24);                 // hitbox = the feet area only (width 28, height 24)
@@ -366,7 +374,8 @@ public class Player extends GameObject {
 
         for (Furniture f : furniture) {
             if ((f.isSolid() || f.isTabletopClock() || f.isDroppedItemAvailable()
-                    || f.hasAvailableFlashlight() || f.hasAvailableBaseballBat())
+                    || f.hasAvailableFlashlight() || f.hasAvailableBaseballBat()
+                    || f.isFusePickup())
                     && reach.intersects(f.getBounds())) {
                 double distance = Math.hypot(f.getX() + f.getWidth() / 2 - getX(),
                                              f.getY() + f.getHeight() / 2 - getY());
@@ -420,6 +429,30 @@ public class Player extends GameObject {
 
         Furniture nearest = findNearestFurniture();
         if (nearest != null) {
+            if (nearest.hasHiddenFuse()) {
+                nearest.revealHiddenFuse();
+                searchedFurniture = true;
+                showMessage("A fuse was hidden inside. Move over it and press E to grab it.");
+                return;
+            }
+            if (nearest.isFusePickup() || nearest.isDroppedFuse()) {
+                if (!hasInventorySpace()) {
+                    showMessage("Inventory full. Free a slot to pick up the fuse.");
+                    return;
+                }
+                int fuseNumber = nearest.isDroppedFuse()
+                        ? nearest.takeDroppedFuseNumber() : nearest.takeFuse();
+                if (fuseNumber == 0) {
+                    throw new IllegalStateException("Available fuse could not be collected.");
+                }
+                if (nearest.isDroppedItem()) {
+                    furniture.remove(nearest);
+                }
+                foundFuseNumber = fuseNumber;
+                inventory.add(new InventoryItem(null, false, false, fuseNumber));
+                showMessage("Fuse " + fuseNumber + " added to your inventory.");
+                return;
+            }
             if (nearest.hasAvailableFlashlight()) {
                 if (!hasInventorySpace()) {
                     showMessage("Inventory full. Free a slot to pick up the flashlight.");
@@ -433,7 +466,7 @@ public class Player extends GameObject {
                 }
                 hasFlashlight = true;
                 flashlightOn = true;
-                inventory.add(new InventoryItem(null, true, false));
+                inventory.add(new InventoryItem(null, true, false, 0));
                 showMessage("You picked up the flashlight! Press F to toggle it.");
                 return;
             }
@@ -449,7 +482,7 @@ public class Player extends GameObject {
                     furniture.remove(nearest);
                 }
                 int slot = inventory.size() + 1;
-                inventory.add(new InventoryItem(null, false, true));
+                inventory.add(new InventoryItem(null, false, true, 0));
                 showMessage("Bat added to slot " + slot + ". Select it and press E to swing.");
                 return;
             }
@@ -487,6 +520,12 @@ public class Player extends GameObject {
         return result;
     }
 
+    public int consumeFoundFuseNumber() {
+        int result = foundFuseNumber;
+        foundFuseNumber = 0;
+        return result;
+    }
+
     public boolean addDoorKey(String doorId) {
         if (doorId == null) {
             return false;
@@ -497,7 +536,7 @@ public class Player extends GameObject {
         if (!hasInventorySpace()) {
             return false;
         }
-        inventory.add(new InventoryItem(doorId, false, false));
+        inventory.add(new InventoryItem(doorId, false, false, 0));
         return true;
     }
 
@@ -521,6 +560,20 @@ public class Player extends GameObject {
                 return;
             }
         }
+    }
+
+    public boolean consumeFuse(int fuseNumber) {
+        for (int i = 0; i < inventory.size(); i++) {
+            InventoryItem item = inventory.get(i);
+            if (item.isFuse() && item.getFuseNumber() == fuseNumber) {
+                inventory.remove(i);
+                if (i < selectedInventorySlot) {
+                    selectedInventorySlot--;
+                }
+                return true;
+            }
+        }
+        return false;
     }
 
     public boolean hasInventorySpace() { return inventory.size() < INVENTORY_CAPACITY; }
@@ -552,9 +605,11 @@ public class Player extends GameObject {
         }
 
         String itemType = item.isFlashlight() ? "flashlight"
-                : item.isBaseballBat() ? "baseball_bat" : "key";
+                : item.isBaseballBat() ? "baseball_bat"
+                : item.isFuse() ? "fuse" : "key";
         Furniture dropped = new Furniture(droppedBounds.x, droppedBounds.y, itemType,
-                item.isDoorKey() ? item.getDoorId() : null);
+                item.isDoorKey() ? item.getDoorId() : null,
+                item.isFuse() ? item.getFuseNumber() : 0);
         inventory.remove(selectedInventorySlot);
         if (item.isFlashlight()) {
             hasFlashlight = false;
@@ -706,6 +761,8 @@ public class Player extends GameObject {
                 items.add("flashlight");
             } else if (item.isBaseballBat()) {
                 items.add("baseball_bat");
+            } else if (item.isFuse()) {
+                items.add("fuse:" + item.getFuseNumber());
             } else {
                 items.add("key:" + item.getDoorId());
             }
@@ -733,11 +790,25 @@ public class Player extends GameObject {
                     throw new IllegalArgumentException("Saved inventory has duplicate flashlights.");
                 }
                 restoredFlashlight = true;
-                restoredItems.add(new InventoryItem(null, true, false));
+                restoredItems.add(new InventoryItem(null, true, false, 0));
             } else if ("baseball_bat".equals(savedItem)) {
-                restoredItems.add(new InventoryItem(null, false, true));
+                restoredItems.add(new InventoryItem(null, false, true, 0));
+            } else if (savedItem.startsWith("fuse:")
+                    && savedItem.length() > 5) {
+                int fuseNumber;
+                try {
+                    fuseNumber = Integer.parseInt(savedItem.substring(5));
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException(
+                            "Saved inventory contains an invalid fuse.", e);
+                }
+                if (fuseNumber < 1 || fuseNumber > GeneratorPuzzle.FUSE_COUNT) {
+                    throw new IllegalArgumentException(
+                            "Saved inventory contains an unknown fuse.");
+                }
+                restoredItems.add(new InventoryItem(null, false, false, fuseNumber));
             } else if (savedItem.startsWith("key:") && savedItem.length() > 4) {
-                restoredItems.add(new InventoryItem(savedItem.substring(4), false, false));
+                restoredItems.add(new InventoryItem(savedItem.substring(4), false, false, 0));
             } else {
                 throw new IllegalArgumentException("Saved inventory contains an unknown item.");
             }

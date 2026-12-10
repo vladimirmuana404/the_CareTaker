@@ -7,10 +7,10 @@
       "request": "launch",
       "mainClass": "Main",
       "classPaths": [
-        "${workspaceFolder}\\CareTaker_V2\\bin",
-        "${workspaceFolder}\\CareTaker_V2\\lib\\jlayer-1.0.1.jar"
+        "${workspaceFolder}\\bin",
+        "${workspaceFolder}\\lib\\jlayer-1.0.1.jar"
       ],
-      "cwd": "${workspaceFolder}\\CareTaker_V2",
+      "cwd": "${workspaceFolder}",
       "preLaunchTask": "CareTaker: build"
     }
   ]

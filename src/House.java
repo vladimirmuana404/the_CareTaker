@@ -20,6 +20,7 @@ public class House {
     public static final String PUZZLE_EXIT_DOOR_ID = "living_back_exit";
     public static final String PUZZLE_EXIT_CODE = "4729";
     public static final String FRONT_EXIT_DOOR_ID = "hallway_front_exit";
+    public static final String KITCHEN_GARAGE_EXIT_DOOR_ID = "kitchen_garage_exit";
     public static final String FRONT_EXIT_CODE = "1246";
     public static final int PUZZLE_PAPER_COUNT = 4;
     private static final String[] ROOM_KEYS = {
@@ -94,6 +95,8 @@ public class House {
                     "bedroom1_living", "the wardrobe", true);
             r.addSolid("plant.png", 10, 7, 1, 1, "A dying plant.");
             r.addShapeGuide(8, 7);
+            r.addCluePaper(5, 4,
+                    "Where clothes sleep, a small metal tooth waits.");
 
         } else if (key.equals("living")) {
             r = newRoom(key, "Living Room", 16, 11, "floor_wood.png", WOOD);
@@ -126,8 +129,11 @@ public class House {
             r.addSolid("bookshelf.png", 4, 1, 2, 1, "Dusty old books.");
             r.addHideable("bed.png", 8, 1, 2, 3, "A bed with blue sheets.");
             r.addSolid("nightstand.png", 10, 1, 1, 1, "A nightstand with a lamp.");
-            r.addSolid("plant.png", 10, 7, 1, 1, "A potted plant.");
+            r.addHiddenFuse("plant.png", 10, 7, 1, 1,
+                    "A potted plant. Something is hidden inside.", 3);
             r.addScratchedPaper(5, 6, "TRIANGLE", 4);
+            r.addCluePaper(7, 7,
+                    "A green watcher near the resting place keeps something bright.");
 
         } else if (key.equals("bathroom")) {
             r = newRoom(key, "Bathroom", 10, 8, "floor_bathroom.png", BATH);
@@ -159,23 +165,27 @@ public class House {
                     "the corner plant", false);
             r.addKeyHiddenIn("wardrobe.png", 10, 10, 2, 1, "A coat closet.",
                     "hallway_bathroom", "the coat closet", true);
-            r.addKeyHiddenIn("crate.png", 4, 9, 1, 1,
-                    "A storage crate tucked against the wall.", "hallway_front_exit",
-                    "the storage crate", false);
+            r.addKeyHiddenIn("box.png", 4, 9, 1, 1,
+                    "A storage box tucked against the wall.", "hallway_front_exit",
+                    "the storage box", false);
 
         } else if (key.equals("kitchen")) {
             r = newRoom(key, "Kitchen", 12, 9, "floor_tile.png", TILE);
             r.setStart(2, 4);
             r.addDoor(0, 4, Door.WEST, "hallway", "hallway_kitchen");
-            r.addExit(11, 4, Door.EAST, "Garage Exit", "kitchen_garage_exit");
+            r.addExit(11, 4, Door.EAST, "Garage Exit", KITCHEN_GARAGE_EXIT_DOOR_ID);
             r.addSolid("counter.png", 3, 1, 2, 1, "A kitchen counter.");
             r.addSolid("counter.png", 5, 1, 2, 1, "Dirty dishes are piled up.");
             r.addSolid("counter.png", 7, 1, 2, 1, "A counter with an old sink.");
             r.addKeyHiddenIn("fridge.png", 9, 1, 1, 1, "The fridge hums. Better not open it.",
-                    "kitchen_garage_exit", "the fridge", false);
+                    KITCHEN_GARAGE_EXIT_DOOR_ID, "the fridge", false);
             r.addSolid("table.png", 4, 4, 2, 2, "A heavy kitchen table.");
             r.addSolid("plant.png", 10, 7, 1, 1, "A wilted herb pot.");
             r.addScratchedPaper(2, 7, "SQUARE", 2);
+            r.addCluePaper(8, 2,
+                    "The cold box keeps its secrets close; look where the counter ends.");
+            r.addHiddenFuse("container.png", 1, 1, 1, 1,
+                    "A container with a fuse inside.", 2);
 
         } else if (key.equals("storage")) {
             r = newRoom(key, "Storage Room", 12, 9, "floor_stone.png", STONE);
@@ -185,9 +195,9 @@ public class House {
             r.addSolid("shelf_metal.png", 3, 1, 2, 1, "Metal shelves full of boxes.");
             r.addSolid("shelf_metal.png", 6, 1, 2, 1, "Boxes of rusty tools.");
             r.addSolid("shelf_metal.png", 9, 1, 2, 1, "Jars and cables.");
-            r.addHideable("crate.png", 2, 5, 1, 1, "A big crate.");
-            r.addHideable("crate.png", 3, 5, 1, 1, "Another big crate.");
-            r.addSolid("crate.png", 9, 6, 1, 1, "A sealed crate.");
+            r.addHideable("box.png", 2, 5, 1, 1, "A big box.");
+            r.addHideable("box.png", 3, 5, 1, 1, "Another big box.");
+            r.addSolid("box.png", 9, 6, 1, 1, "A sealed box.");
             r.addSolid("desk.png", 5, 6, 2, 1, "A workbench with scattered parts.");
 
         } else if (key.equals("electrical")) {
@@ -196,12 +206,14 @@ public class House {
             r.addDoor(0, 4, Door.WEST, "storage", "storage_electrical");
             r.addDoor(9, 4, Door.EAST, "hallway", "hallway_electrical");
             r.addSolid("shelf_metal.png", 1, 1, 2, 1, "Shelves of spare parts.");
-            r.addSolid("electrical_panel.png", 4, 1, 2, 1,
-                    "The electrical panel. A fuse is missing.");
-            r.addKeyHiddenIn("crate.png", 7, 1, 1, 1, "A crate of old wires.",
-                    "storage_electrical", "the crate of old wires", false);
-            r.addSolid("crate.png", 4, 6, 1, 1, "A heavy crate.");
-            r.addSolid("crate.png", 5, 6, 1, 1, "Another heavy crate.");
+            r.addGenerator(4, 1);
+            r.addKeyHiddenIn("box.png", 8, 1, 1, 1, "A box of old wires.",
+                    "storage_electrical", "the box of old wires", false);
+            r.addSolid("box.png", 4, 6, 1, 1, "A heavy box.");
+            r.addHiddenFuse("box.png", 6, 1, 1, 1,
+                    "A heavy box. Something is hidden inside.", 1);
+            r.addCluePaper(6, 3,
+                    "Beside the silent machine, a plain box holds a spark.");
 
         } else if (key.equals("dining")) {
             r = newRoom(key, "Dining Room", 12, 9, "floor_wood.png", WOOD);
@@ -221,10 +233,10 @@ public class House {
             r.setStart(2, 4);
             r.addDoor(0, 4, Door.WEST, "dining", "dining_garage");
             r.addSolid("car.png", 7, 2, 2, 3, "A car. The doors are locked and the tank is empty.");
-            r.addHideable("crate.png", 3, 6, 1, 1, "A crate of old tires.");
-            r.addSolid("crate.png", 4, 6, 1, 1, "A crate of oily rags.");
+            r.addHideable("box.png", 3, 6, 1, 1, "A box of old tires.");
+            r.addSolid("box.png", 4, 6, 1, 1, "A box of oily rags.");
             r.addSolid("shelf_metal.png", 10, 1, 2, 1, "Cans of paint and oil.");
-            r.addSolid("crate.png", 1, 6, 1, 1, "A dusty crate.");
+            r.addSolid("box.png", 1, 6, 1, 1, "A dusty box.");
         }
         return r;
     }

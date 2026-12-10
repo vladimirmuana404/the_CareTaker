@@ -45,7 +45,6 @@ public class Caretaker extends GameObject {
     private int lastKnownPlayerX;
     private int lastKnownPlayerY;
     private boolean hasLastKnownPlayerPosition;
-    private int roamFrame;
     private TileMap map;
     private ArrayList<Furniture> furniture;
     private ArrayList<Door> doors;
@@ -63,6 +62,8 @@ public class Caretaker extends GameObject {
     private int facing = Player.DOWN;
     private int animationFrame;
     private int animationTimer;
+    private ArrayList<int[]> route = new ArrayList<int[]>();
+    private int routeRecomputeDelay;
 
     public Caretaker(int col, int row) {
         super(col * TileMap.TILE_SIZE + 10, row * TileMap.TILE_SIZE + 12, 28, 24);
@@ -109,13 +110,38 @@ public class Caretaker extends GameObject {
                 ? targetX : target.getX() + target.getWidth() / 2;
         int targetCenterY = target == null
                 ? targetY : target.getY() + target.getHeight() / 2;
+        if (route.isEmpty() || routeRecomputeDelay <= 0) {
+            calculateRoute(targetCenterX, targetCenterY);
+            routeRecomputeDelay = 20;
+        } else {
+            routeRecomputeDelay--;
+        }
+
+        int routeX = targetCenterX;
+        int routeY = targetCenterY;
+        if (!route.isEmpty()) {
+            int[] waypoint = route.get(0);
+            routeX = waypoint[0];
+            routeY = waypoint[1];
+            int centerX = getX() + getWidth() / 2;
+            int centerY = getY() + getHeight() / 2;
+            if (Math.abs(routeX - centerX) < CHASE_SPEED
+                    && Math.abs(routeY - centerY) < CHASE_SPEED) {
+                route.remove(0);
+                if (!route.isEmpty()) {
+                    waypoint = route.get(0);
+                    routeX = waypoint[0];
+                    routeY = waypoint[1];
+                }
+            }
+        }
+
         int centerX = getX() + getWidth() / 2;
         int centerY = getY() + getHeight() / 2;
-
-        int dx = targetCenterX > centerX ? CHASE_SPEED
-                : targetCenterX < centerX ? -CHASE_SPEED : 0;
-        int dy = targetCenterY > centerY ? CHASE_SPEED
-                : targetCenterY < centerY ? -CHASE_SPEED : 0;
+        int dx = routeX > centerX ? CHASE_SPEED
+                : routeX < centerX ? -CHASE_SPEED : 0;
+        int dy = routeY > centerY ? CHASE_SPEED
+                : routeY < centerY ? -CHASE_SPEED : 0;
 
         int previousX = getX();
         int previousY = getY();
@@ -124,6 +150,10 @@ public class Caretaker extends GameObject {
 
         int movedX = getX() - previousX;
         int movedY = getY() - previousY;
+        if (movedX == 0 && movedY == 0 && !route.isEmpty()) {
+            route.clear();
+            routeRecomputeDelay = 0;
+        }
         int direction = facing;
         if (movedX != 0) {
             direction = movedX < 0 ? Player.LEFT : Player.RIGHT;
@@ -157,6 +187,8 @@ public class Caretaker extends GameObject {
         this.map = map;
         this.furniture = furniture;
         this.doors = doors;
+        route.clear();
+        routeRecomputeDelay = 0;
     }
 
     public void setChaseTarget(int targetX, int targetY, TileMap map,
@@ -171,6 +203,8 @@ public class Caretaker extends GameObject {
         this.map = map;
         this.furniture = furniture;
         this.doors = doors;
+        route.clear();
+        routeRecomputeDelay = 0;
     }
 
     public void updatePlayerDetection(Player player, boolean concealed,
@@ -269,6 +303,10 @@ public class Caretaker extends GameObject {
         return !isStunned() && getDistanceTo(player) <= WARNING_RADIUS;
     }
 
+    public boolean isWithinDetectionRange(Player player) {
+        return !isStunned() && getDistanceTo(player) <= DETECTION_RADIUS;
+    }
+
     public float getWarningIntensity(Player player) {
         if (!isWithinWarningRange(player)) {
             return 0f;
@@ -312,7 +350,6 @@ public class Caretaker extends GameObject {
         if (!roaming || this.map != map) {
             roaming = true;
             hasPositionTarget = false;
-            roamFrame = 0;
         }
         target = null;
         investigating = false;
@@ -324,11 +361,7 @@ public class Caretaker extends GameObject {
             chooseRoamTarget();
             nextRoamTargetAtNanos = now + 750_000_000L;
         }
-        if (++roamFrame < 3){
-            update();
-        } else {
-            roamFrame = 0;
-        }
+        update();
     }
 
     private void chooseRoamTarget() {
@@ -403,6 +436,87 @@ public class Caretaker extends GameObject {
             }
         }
         return true;
+    }
+
+    private void calculateRoute(int targetX, int targetY) {
+        route.clear();
+        if (map == null) {
+            return;
+        }
+        int cols = map.getCols();
+        int rows = map.getRows();
+        int startCol = (getX() + getWidth() / 2) / TileMap.TILE_SIZE;
+        int startRow = (getY() + getHeight() / 2) / TileMap.TILE_SIZE;
+        int goalCol = targetX / TileMap.TILE_SIZE;
+        int goalRow = targetY / TileMap.TILE_SIZE;
+        if (startCol < 0 || startRow < 0 || startCol >= cols || startRow >= rows
+                || goalCol < 0 || goalRow < 0 || goalCol >= cols || goalRow >= rows) {
+            return;
+        }
+
+        int[][] previous = new int[rows][cols];
+        boolean[][] visited = new boolean[rows][cols];
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < cols; col++) {
+                previous[row][col] = -1;
+            }
+        }
+        ArrayList<Integer> queue = new ArrayList<Integer>();
+        queue.add(startRow * cols + startCol);
+        visited[startRow][startCol] = true;
+        int[] directions = { 0, -1, 1, 0, 0, 1, -1, 0 };
+        for (int index = 0; index < queue.size(); index++) {
+            int current = queue.get(index);
+            int row = current / cols;
+            int col = current % cols;
+            if (row == goalRow && col == goalCol) {
+                break;
+            }
+            for (int direction = 0; direction < directions.length; direction += 2) {
+                int nextCol = col + directions[direction];
+                int nextRow = row + directions[direction + 1];
+                if (nextCol < 0 || nextRow < 0 || nextCol >= cols || nextRow >= rows
+                        || visited[nextRow][nextCol]
+                        || !isRouteTileOpen(nextCol, nextRow, goalCol, goalRow)) {
+                    continue;
+                }
+                visited[nextRow][nextCol] = true;
+                previous[nextRow][nextCol] = current;
+                queue.add(nextRow * cols + nextCol);
+            }
+        }
+
+        if (!visited[goalRow][goalCol]) {
+            return;
+        }
+        ArrayList<int[]> reverseRoute = new ArrayList<int[]>();
+        int current = goalRow * cols + goalCol;
+        while (current != startRow * cols + startCol) {
+            int row = current / cols;
+            int col = current % cols;
+            reverseRoute.add(new int[] {
+                    col * TileMap.TILE_SIZE + TileMap.TILE_SIZE / 2,
+                    row * TileMap.TILE_SIZE + TileMap.TILE_SIZE / 2
+            });
+            current = previous[row][col];
+        }
+        for (int index = reverseRoute.size() - 1; index >= 0; index--) {
+            route.add(reverseRoute.get(index));
+        }
+    }
+
+    private boolean isRouteTileOpen(int col, int row, int goalCol, int goalRow) {
+        int centerX = col * TileMap.TILE_SIZE + TileMap.TILE_SIZE / 2;
+        int centerY = row * TileMap.TILE_SIZE + TileMap.TILE_SIZE / 2;
+        Rectangle bounds = new Rectangle(centerX - getWidth() / 2,
+                centerY - getHeight() / 2, getWidth(), getHeight());
+        if (map.collidesWithWall(bounds) || intersectsLockedDoor(bounds)) {
+            return false;
+        }
+        if (col == goalCol && row == goalRow) {
+            return true;
+        }
+        return !intersectsSolidFurniture(bounds);
     }
 
     public void enterRoom(int col, int row, TileMap map, ArrayList<Furniture> furniture,

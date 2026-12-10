@@ -15,19 +15,10 @@
     }
   },
   "java.project.sourcePaths": [
-    "CareTaker_V2/src"
+    "src"
   ],
-  "java.project.outputPath": "CareTaker_V2/bin",
+  "java.project.outputPath": "bin",
   "java.project.referencedLibraries": [
-    "CareTaker_V2/lib/**/*.jar"
-  ]
-}
-{
-  "java.project.sourcePaths": [
-    "CareTaker_V2/src"
-  ],
-  "java.project.outputPath": "CareTaker_V2/bin",
-  "java.project.referencedLibraries": [
-    "CareTaker_V2/lib/*.jar"
+    "lib/**/*.jar"
   ]
 }

@@ -1,14 +1,12 @@
-import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.EnumMap;
 
 public final class NoiseSystem {
 
     public enum Type {
-        KEY_DROP("assets/sounds/key_drop.wav", 220, 2_000_000_000L),
-        RUNNING_FOOTSTEP("assets/sounds/running_footstep.wav", 180, 900_000_000L),
-        DOOR_UNLOCK("assets/sounds/door_unlock.wav", 300, 3_000_000_000L);
+        KEY_DROP("assets/sounds/searching_drawer.mp3", 220, 2_000_000_000L),
+        RUNNING_FOOTSTEP(null, 180, 900_000_000L),
+        DOOR_UNLOCK("assets/sounds/door_opening.mp3", 300, 3_000_000_000L);
 
         private final String soundPath;
         private final int hearingRadius;
@@ -38,12 +36,12 @@ public final class NoiseSystem {
     }
 
     private final ArrayList<NoiseEvent> events = new ArrayList<NoiseEvent>();
-    private final EnumMap<Type, HoverSound> sounds = new EnumMap<Type, HoverSound>(Type.class);
+    private final EnumMap<Type, SoundEffect> sounds = new EnumMap<Type, SoundEffect>(Type.class);
 
     public NoiseSystem() {
         for (Type type : Type.values()) {
-            if (Files.isRegularFile(Paths.get(type.soundPath))) {
-                sounds.put(type, new HoverSound(type.soundPath));
+            if (type.soundPath != null) {
+                sounds.put(type, new SoundEffect(type.soundPath));
             }
         }
     }
@@ -55,9 +53,9 @@ public final class NoiseSystem {
 
         long now = System.nanoTime();
         events.add(new NoiseEvent(type, room, x, y, now));
-        HoverSound sound = sounds.get(type);
+        SoundEffect sound = sounds.get(type);
         if (sound != null) {
-            sound.play();
+            sound.playOnce();
         }
         removeExpiredEvents(now);
     }
@@ -78,7 +76,7 @@ public final class NoiseSystem {
     }
 
     public void close() {
-        for (HoverSound sound : sounds.values()) {
+        for (SoundEffect sound : sounds.values()) {
             sound.close();
         }
         sounds.clear();

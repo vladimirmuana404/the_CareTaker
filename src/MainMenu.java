@@ -71,7 +71,7 @@ public class MainMenu {
     public MainMenu() {
         background = AssetLoader.load("images/menu/menu_bg.png");
         title = AssetLoader.load("images/menu/title.png");
-        buttonFont = AssetLoader.loadFont("fonts/VT323-Regular.ttf");
+        buttonFont = GameFont.get(Font.PLAIN, 16);
         malePreview = AssetLoader.load("images/player/male/boy_sprite_pack/idle/idle.png");
         femalePreview = AssetLoader.load(
                 "images/player/female/girl_sprite_pack/idle/idle.png");
@@ -539,8 +539,8 @@ public class MainMenu {
         } else {
             g.setColor(new Color(220, 44, 52));
             int titleFontSize = Math.max(1, titleBounds.height * 44 / 130);
-            Font titleFont = new Font("Serif", Font.BOLD | Font.ITALIC, titleFontSize);
-            Font subtitleFont = new Font("Serif", Font.BOLD | Font.ITALIC,
+            Font titleFont = GameFont.get(Font.BOLD | Font.ITALIC, titleFontSize);
+            Font subtitleFont = GameFont.get(Font.BOLD | Font.ITALIC,
                     Math.max(1, titleFontSize * 26 / 44));
             FontMetrics titleMetrics = g.getFontMetrics(titleFont);
             FontMetrics subtitleMetrics = g.getFontMetrics(subtitleFont);
@@ -548,8 +548,9 @@ public class MainMenu {
                     && (titleMetrics.stringWidth("CARETAKER") > titleBounds.width
                             || titleMetrics.getHeight() + subtitleMetrics.getHeight() + 6 > titleBounds.height)) {
                 titleFontSize--;
-                titleFont = new Font("Serif", Font.BOLD | Font.ITALIC, titleFontSize);
-                subtitleFont = new Font("Serif", Font.BOLD | Font.ITALIC, Math.max(1, titleFontSize * 26 / 44));
+                titleFont = GameFont.get(Font.BOLD | Font.ITALIC, titleFontSize);
+                subtitleFont = GameFont.get(Font.BOLD | Font.ITALIC,
+                        Math.max(1, titleFontSize * 26 / 44));
                 titleMetrics = g.getFontMetrics(titleFont);
                 subtitleMetrics = g.getFontMetrics(subtitleFont);
             }
@@ -969,7 +970,7 @@ public class MainMenu {
             int fontSize = lineIndex == 2 ? bylineFontSize : bodyFontSize;
             return getButtonFont(fontSize);
         }
-        return new Font("Monospaced", Font.BOLD, bodyFontSize);
+        return GameFont.get(Font.BOLD, bodyFontSize);
     }
 
     private int getRightContentCenterX(int w) {
@@ -1023,7 +1024,7 @@ public class MainMenu {
 
     private Font getButtonFont(int size) {
         Font base = buttonFont == null
-                ? new Font("Monospaced", Font.PLAIN, size) : buttonFont;
+                ? GameFont.get(Font.PLAIN, size) : buttonFont;
         return base.deriveFont(Font.BOLD, (float) Math.max(1, size));
     }
 

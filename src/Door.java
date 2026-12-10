@@ -149,7 +149,7 @@ public class Door extends GameObject {
 
     // Green name tag next to the exit, like "Front Exit" in your reference picture.
     private void drawLabel(Graphics2D g) {
-        g.setFont(new Font("Monospaced", Font.BOLD, 12));
+        g.setFont(GameFont.get(Font.BOLD, 12));
         FontMetrics fm = g.getFontMetrics();
         int w = fm.stringWidth(exitName) + 14;
         int h = 22;

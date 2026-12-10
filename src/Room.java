@@ -64,7 +64,7 @@ public class Room {
     public void addKeyHiddenIn(String file, int col, int row, int w, int h, String text,
                                String doorId, String locationHint, boolean hideable,
                                boolean keyOnLeft) {
-        String keyHint = "Hint: Check " + locationHint + " for a key.";
+        String keyHint = "Something small is tucked near " + locationHint + ".";
         furniture.add(new Furniture(file, col, row, w, h, true, hideable,
                 text, doorId, keyHint, false, false, keyOnLeft));
     }
@@ -79,8 +79,33 @@ public class Room {
                 false, "A baseball bat.", null, null, false, true));
     }
 
+    public void addFuse(int col, int row, int fuseNumber) {
+        furniture.add(new Furniture(col, row, fuseNumber));
+    }
+
+    public void addHiddenFuse(String file, int col, int row, int w, int h,
+                              String text, int fuseNumber) {
+        furniture.add(new Furniture(file, col, row, w, h, text, fuseNumber));
+    }
+
+    public void addCluePaper(int col, int row, String text) {
+        furniture.add(new Furniture(col, row, text));
+    }
+
+    public void addGenerator(int col, int row) {
+        Furniture generator = new Furniture("electrical_panel.png", col, row, 2, 1,
+                true, false, "The generator control panel. It has three fuse slots.");
+        generator.setGenerator();
+        furniture.add(generator);
+    }
+
     public Furniture addDroppedItem(int x, int y, String itemType, String doorId) {
-        Furniture item = new Furniture(x, y, itemType, doorId);
+        return addDroppedItem(x, y, itemType, doorId, 0);
+    }
+
+    public Furniture addDroppedItem(int x, int y, String itemType, String doorId,
+                                    int fuseNumber) {
+        Furniture item = new Furniture(x, y, itemType, doorId, fuseNumber);
         furniture.add(item);
         return item;
     }

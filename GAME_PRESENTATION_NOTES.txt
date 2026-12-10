@@ -1,0 +1,441 @@
+THE CARETAKER: NO ROOM TO ESCAPE
+GAME OVERVIEW, TECHNICAL EXPLANATION, AND PANEL Q&A
+
+FINAL PROJECT PRESENTATION NOTES
+This document describes the completed game and the implementation that is
+currently in the project. It is intended for a panel presentation and a
+short live demonstration.
+
+
+1. GAME CONCEPT
+
+The CareTaker: No Room to Escape is a 2D, top-down stealth and survival game.
+The player wakes up inside a locked house and must explore its rooms, find
+useful items and clues, avoid the caretaker, and escape through one of the
+available exits.
+
+The game combines exploration, light puzzle solving, resource management,
+and enemy avoidance. The caretaker makes movement and interaction risky:
+running can attract attention, hiding can buy time but may be investigated,
+and the player has limited health. The player chooses how to explore and when
+to take risks.
+
+The current story introduction explains that the player is locked in by the
+caretaker and must keep quiet, find a way out, and avoid being seen. New Game
+lets the player choose a male or female character before the wake-up dialogue.
+Load Game restores saved progress when a save is available.
+
+
+2. CURRENT GAME FLOW
+
+1. Launch the desktop game.
+2. Choose New Game, Load Game, Settings, Credits, or Quit from the main menu.
+3. For a new game, select a character and advance through the opening dialogue.
+4. Explore the house one room at a time. Search, collect items, learn the
+   layout, and look for routes to the exits.
+5. Avoid or stun the caretaker. If caught, the player loses a heart and
+   returns to the starting room while health remains.
+6. Escape through a usable exit to win, or lose all health and see the Game
+   Over screen. The player can also pause and return to the menu.
+
+The house currently contains ten rooms: Master Bedroom, Living Room, Bedroom
+2, Bathroom, Hallway, Kitchen, Storage Room, Electrical Room, Dining Room, and
+Garage. The Master Bedroom is the player's starting room. The caretaker starts
+in Bedroom 2.
+
+The rooms are connected by doors and can be understood as a graph: rooms are
+locations and doors are connections. Only one room is drawn at a time. Passing
+through a normal door loads the connected room and places the player just
+inside its matching doorway.
+
+
+3. CURRENT GAME MECHANICS
+
+MOVEMENT AND ROOM EXPLORATION
+- Move with WASD or the arrow keys.
+- Walk through unlocked doorways to move between rooms.
+- Walls, solid furniture, and locked doors block movement.
+- The game uses a tile-based map, but the characters move in pixel
+  coordinates.
+
+ITEMS AND INVENTORY
+- The inventory has four slots shared by door keys, fuses, the flashlight,
+  and the baseball bat.
+- Collect a revealed key by touching it and pressing E. Keys are associated
+  with particular doors.
+- Search furniture to reveal hidden keys. The key must then be collected.
+- Select an inventory slot with keys 1-4. Use the matching selected key near
+  its locked door by pressing E.
+- If all inventory slots are occupied, a new pickup stays where it is.
+- G drops the selected item when there is room. Dropped keys and fuses can be
+  collected again.
+- Find the flashlight and press F to switch it on or off.
+- Find the baseball bat in the starting bedroom, select it, and press E to
+  swing. If the caretaker is nearby, the bat can stun her for 15 seconds.
+
+STEALTH AND THE CARETAKER
+- The caretaker can detect the player at close range when it has line of
+  sight. Walls, locked doors, and solid furniture can block that sightline.
+- The caretaker can investigate a recent noise in the same room, such as
+  running footsteps or a door unlock.
+- When it loses the player, it can search the last known area and later roam.
+  It can also remember player locations in a room and sometimes choose a
+  remembered tile while roaming.
+- Inside each room, it uses tile-based breadth-first search to find a route
+  around solid furniture and locked doors instead of becoming stuck.
+- H hides the player near a valid hiding spot. Moving, pressing H again, or
+  pressing E can make the player leave the hiding spot. The caretaker may
+  search the room where the player hid.
+- SHIFT makes the player run. Running consumes stamina and can produce
+  audible footsteps. Stamina recovers when the player is not running.
+- When the chasing caretaker catches the player, the player loses one of
+  three hearts and respawns in the starting room. Losing the final heart ends
+  the game.
+
+PUZZLES AND EXITS
+- The Front Exit keypad is unavailable until the generator is powered.
+- The Garage Exit starts without power. Three fuses are hidden in the
+  Electrical Room, Kitchen, and Caretaker's Bedroom. Nearby clue papers use
+  indirect wording to hint at their locations.
+- Interact with a hidden container or plant to reveal its fuse, then move
+  over the fuse and press E to collect it.
+- Carry the fuses to the generator in the Electrical Room. Select a fuse and
+  press E to install it in one of the three slots. When all slots are filled,
+  press E again on the activation lever to restore power.
+- Activating the generator unlocks the Garage Exit and powers the Front Exit
+  keypad. A bottom-screen announcement confirms that both routes are available.
+- The Living Room clock is stuck at 12:46. This supplies the four-digit Front
+  Exit PIN: 1246.
+- A clue paper in the Master Bedroom indirectly points to the wardrobe, which
+  contains the key for the door leading to the Living Room.
+- The Back Exit uses a four-digit puzzle instead of a key. The player reads a
+  shape order in the Master Bedroom and finds four papers that map shapes to
+  numbers.
+- Puzzle notes can be examined in the game and added to the player's notes.
+- Reaching an unlocked exit ends gameplay with a victory message identifying
+  the exit used.
+
+MENUS, AUDIO, AND SAVING
+- ESC pauses gameplay. The pause menu can resume, open settings, or return to
+  the main menu.
+- Menu navigation supports the keyboard and mouse.
+- Background music and one-shot sound effects are used for gameplay events.
+  The game includes door, sprinting, search, caretaker, heartbeat, escape,
+  footstep, key-drop, and unlock sounds.
+- All interface text uses the included VT323 font through the shared
+  GameFont class.
+- Progress is saved periodically and at important transitions, including
+  returning to the menu and closing the window. Load Game restores the saved
+  state.
+
+
+4. DATA STRUCTURES AND ALGORITHMS
+
+DATA STRUCTURE SUMMARY
+- 2D Array: room tile maps.
+- Array: animation frames, menu labels, directions, colors, and polygon points.
+- ArrayList: furniture, doors, game objects, inventory, noise events, routes,
+  and discovered clues.
+- Queue: the caretaker's breadth-first-search frontier. The current
+  implementation uses an ArrayList as a FIFO queue, with an index that tracks
+  the next room to process.
+- HashMap: room lookup, asset caching, and caretaker route/history data.
+- HashSet: visited rooms, unlocked door IDs, and asset-search deduplication.
+- Graph: the house layout, where rooms are vertices and doors are edges.
+- Bit mask: the three found and installed generator-fuse states.
+- Properties: save-game keys and values.
+
+2D ARRAY: ROOM TILE MAP
+TileMap stores each room's floor and walls in a two-dimensional integer
+array, addressed as map[row][column]. Tile values distinguish floor, wall,
+and doorway positions. This gives the game a simple grid for drawing the room
+and checking whether a character can move into a wall.
+
+GRAPH: HOUSE LAYOUT
+House models the room layout as a graph. A room key identifies each room, and
+each Door stores the key of the room it connects to. A door with an exit name
+instead leads outside the house. This model makes room connections explicit
+without requiring every room to be displayed at once.
+
+HASHMAP: ROOM LOOKUP AND ROUTE HISTORY
+House uses a HashMap from room key to Room. Rooms are created when first
+needed and then reused. For a caretaker route across the house, GamePanel uses
+a HashMap to record each discovered room's predecessor. This lets it
+reconstruct the next room on a route.
+
+BREADTH-FIRST SEARCH (BFS): CARETAKER ROOM ROUTING
+The caretaker's inter-room route uses breadth-first search. GamePanel starts
+from the caretaker's room, visits connected rooms through unlocked normal
+doors, and records each room's predecessor. Locked doors and exits are
+skipped. BFS is appropriate for this small, unweighted room graph because it
+finds a route with the fewest room transitions. Its usual time complexity is
+O(V + E), where V is the number of rooms and E is the number of door
+connections considered.
+
+The GamePanel BFS is for travel between rooms. Caretaker also uses a second,
+tile-based BFS inside a room to find a route around furniture and locked
+doors. It recalculates when blocked and uses the next route tile as its
+movement waypoint. This is a grid BFS, not A*.
+
+ARRAYLISTS: ORDERED, ITERABLE COLLECTIONS
+ArrayLists hold room furniture and doors, the objects to update and draw,
+player inventory, noise events, and other collections. They are suitable for
+these modest collections because the game frequently iterates through them.
+For example, the player searches nearby furniture and the game checks room
+doors for a collision or transition.
+
+APPLICATION IN THE CARETAKER
+Stores multiple game elements or related information.
+Can store collected items and inventory objects.
+Can manage a sequence of game events or tasks.
+
+BIT MASKS: GENERATOR FUSE PROGRESS
+GeneratorPuzzle stores the three found-fuse and installed-fuse states as
+integer bit masks. Each fuse has its own bit, so checking, collecting, or
+installing a fuse takes constant time and collecting the same fuse twice is
+prevented. The model also validates restored state when loading a save.
+
+LINEAR SEARCH: NEAREST INTERACTABLES
+The player scans the current room's furniture to find the nearest usable
+furniture or key within reach. This is a linear search: in a room with F
+furniture items, one search is O(F). The current rooms and collections are
+small enough that this straightforward approach is practical.
+
+HASHSETS: UNIQUE ROOM AND DOOR IDS
+HashSets track visited rooms and unlocked door IDs. A set prevents duplicate
+entries and supports quick membership checks, such as deciding whether a
+door should be unlocked when a room is loaded.
+
+COLLISION DETECTION: RECTANGLES AND TILES
+GameObject provides rectangular bounds. The game uses rectangle intersection
+(axis-aligned bounding boxes, or AABB) for collisions between characters,
+furniture, keys, and doors. TileMap converts pixel coordinates into tile
+coordinates and treats out-of-bounds positions as walls. Movement is attempted
+one axis at a time, which lets the player slide alongside an obstacle instead
+of being blocked by a diagonal corner collision.
+
+NOISE EVENTS: TIME AND DISTANCE FILTERING
+NoiseSystem stores events with a type, room, position, and time. Each noise
+type has a hearing radius and expiration duration. The caretaker can hear an
+event only in the same room and within that event's radius. Expired events
+are removed as the game checks them.
+
+GAME LOOP
+GamePanel uses a Swing timer to repeatedly update the active game state and
+redraw the screen. Updates handle input, movement, collisions, interactions,
+caretaker behavior, doors, and timed saving. The exact visual refresh rate
+depends on the timer and computer performance.
+
+
+5. OBJECT-ORIENTED PROGRAMMING
+
+ENCAPSULATION
+Classes keep their state in fields and expose operations through methods.
+For example, Player owns health, stamina, inventory, and movement behavior;
+other classes use methods such as loseHeart(), selectInventorySlot(), and
+getHealth() rather than directly changing those fields. GameObject also keeps
+position, dimensions, and its sprite inside the class.
+
+INHERITANCE
+GameObject is an abstract parent class for shared game entities. Player,
+Caretaker, Door, and Furniture extend it. They share common properties such
+as position, dimensions, and collision bounds while adding their own data and
+behavior.
+
+ABSTRACTION
+GameObject defines abstract update() and draw() operations without prescribing
+the details for every object. The Interactable interface defines an
+interaction operation without tying the idea to a specific kind of
+furniture. This separates what an object can do from the way it does it.
+
+POLYMORPHISM
+GamePanel can store different entities in an ArrayList<GameObject> and call
+update() or draw() on each. Java dispatches each call to the actual object's
+implementation, so a Door, Furniture object, Player, or Caretaker can respond
+in its own way.
+
+COMPOSITION
+House contains rooms; each Room contains a TileMap, furniture, and doors.
+GamePanel coordinates the player, caretaker, menus, audio, house, and save
+system. GeneratorPuzzle encapsulates fuse and power progression while
+Furniture displays the puzzle's containers and generator console. These
+relationships build the game from objects with distinct roles.
+
+
+6. PROGRAM STRUCTURE AND SAVE DATA
+
+- Main creates the application window and adds GamePanel.
+- GamePanel coordinates the game states: main menu, playing, and paused.
+- MainMenu handles menu selection and settings.
+- House creates and provides rooms; Room stores a room's map, furniture, and
+  doors.
+- Player and Caretaker hold character behavior and state.
+- Door, Furniture, TileMap, and GameObject represent world objects.
+- SaveGame reads and writes savegame.properties.
+
+The save file uses Java Properties entries for values such as character,
+room, position, health, stamina, inventory, visited rooms, unlocked doors,
+generator fuse progress, hidden-container state, and room item state.
+SaveGame writes through a temporary file and attempts an atomic replacement,
+reducing the chance that an interrupted write leaves a partially written
+save. The current save format is version 3 and accepts earlier save layouts
+where possible.
+
+
+7. POSSIBLE PANEL QUESTIONS AND SUGGESTED ANSWERS
+
+Q1. What is the main objective of the game?
+A. Explore the locked house, find what is needed to open an exit, and avoid
+the caretaker. The player wins by escaping and loses if all three hearts are
+lost.
+
+Q2. What kind of game is it?
+A. It is a 2D top-down stealth and survival game with exploration, item
+collection, a puzzle, and an enemy that reacts to the player's position and
+noises.
+
+Q3. How is the house represented in the program?
+A. Each room is a node in a graph and each normal door is a connection to
+another room. Each individual room has its own two-dimensional tile map.
+
+Q4. Why use both a graph and a 2D array?
+A. The graph describes how rooms connect across the whole house. A 2D array
+describes the walls and floor inside one room. They solve different spatial
+problems.
+
+Q5. Which data structures are most important?
+A. The tile map uses a 2D array; the room graph uses a HashMap and door
+connections; ArrayLists hold furniture, doors, objects, and inventory;
+HashSets track unique unlocked doors and visited rooms; HashMaps record room
+routes and cached assets.
+
+Q6. What algorithm does the caretaker use to travel through the house?
+A. Breadth-first search finds a route through unlocked room connections
+between rooms. A second tile-based BFS finds a route around obstacles inside
+the current room. The caretaker follows the next route point and recalculates
+when it is blocked.
+
+Q7. Does the caretaker use A* pathfinding?
+A. No. The project uses BFS for both room-to-room routing and in-room obstacle
+avoidance. A* is not needed for this small grid and would add complexity
+without improving the intended behavior.
+
+Q8. How does collision detection work?
+A. Characters and objects have rectangular bounds. The game checks those
+rectangles against walls, solid furniture, and locked doors. The tile map
+checks the four corners of a moving rectangle against wall tiles.
+
+Q9. How does the caretaker detect the player?
+A. It checks proximity and line of sight. Walls, locked doors, and solid
+furniture can block visibility. It can also investigate noises made nearby,
+such as running footsteps or unlocking a door.
+
+Q10. What makes running risky?
+A. Running consumes stamina and can generate audible footsteps, which can
+alert the caretaker in the same room. Walking is slower but quieter.
+
+Q11. How does hiding work?
+A. The player can hide near designated furniture. Hiding can interrupt normal
+detection, but the caretaker may investigate or search the hiding room. The
+player must leave the hiding spot before moving or interacting normally.
+
+Q12. What happens when the caretaker catches the player?
+A. The player loses one heart and respawns in the starting room if health
+remains. If the last heart is lost, the game ends. The baseball bat can stun
+the caretaker temporarily when she is close enough.
+
+Q13. How are Object-Oriented Programming concepts used?
+A. GameObject provides shared state and abstract update/draw operations.
+Player, Caretaker, Door, and Furniture inherit from it. Encapsulation keeps
+class state behind methods, and polymorphism lets GamePanel update and draw
+different object types through a common parent type. Interactable is an
+interface for objects that support player interaction.
+
+Q14. Why is only one room displayed at a time?
+A. The game is designed around complete individual rooms. Loading one room at
+a time keeps the visible play area focused, while the room graph preserves the
+larger house layout and allows movement between rooms.
+
+Q15. How does the Back Exit puzzle work?
+A. The player finds the shape sequence in the Master Bedroom and searches the
+house for four papers that associate shapes with numbers. The player uses
+those clues to enter the code at the Back Exit.
+
+Q16. How does the Generator Puzzle work?
+A. The player finds three fuses in the Electrical Room, Kitchen, and
+Caretaker's Bedroom, then installs them in the Electrical Room generator.
+GeneratorPuzzle uses bit masks to track which fuses are found and installed,
+prevent duplicates, and block activation until all three slots are filled.
+Starting the generator restores power, unlocks the Garage Exit, and enables
+the Front Exit keypad.
+
+Q17. How is progress saved?
+A. The game serializes relevant state to a Properties file and autosaves
+periodically and during important transitions. The save writer uses a
+temporary file and replaces the previous save when writing is complete.
+
+Q18. Do the male and female characters have different abilities?
+A. The current gameplay rules are shared. The characters use different
+sprites. Update this answer if character-specific gameplay is added.
+
+Q19. What are the current technical limitations or possible improvements?
+A. The game uses a small tile grid and simple AI rather than a large-scale
+navigation system. Future improvements could include more varied caretaker
+behavior, additional puzzles, accessibility options, and automated tests.
+These are proposals rather than current features.
+
+Q20. How does the Front Exit PIN work?
+A. The Living Room clock shows 12:46. The player enters 1246 at the Front Exit
+keypad after the generator is powered. A wrong PIN clears the entry and shows
+an error status.
+
+Q21. How do you know the game works?
+A. The project has been compiled with all Java sources, launched through the
+VS Code Java debugger, and checked for the completed generator, exit gating,
+inventory, sound, save/load, and UI changes.
+
+Q22. Why use a shared GameFont?
+A. GameFont loads VT323 once and derives the sizes and styles needed by the
+menus, HUD, prompts, overlays, and game world. This keeps the visual style
+consistent and avoids repeated font-loading code.
+
+
+8. SHORT LIVE DEMONSTRATION
+
+1. Start from the main menu and choose New Game.
+2. Show movement, flashlight, baseball bat, and inventory.
+3. Interact with the Master Bedroom clue and find the wardrobe key.
+4. Enter the Living Room and show the clock clue for the Front Exit PIN.
+5. Find and reveal the three hidden fuses using their indirect clue papers.
+6. Install all three fuses in the generator and activate the lever.
+7. Show the completion message and confirm that both the Garage Exit and
+   Front Exit keypad are available.
+8. Demonstrate the Front Exit PIN, the Back Exit puzzle, or the Garage Exit.
+9. Show pause and Load Game to explain save persistence.
+
+
+9. FINAL IMPLEMENTATION SUMMARY
+
+- Ten connected rooms with a graph-based house layout.
+- Four-slot inventory for keys, fuses, flashlight, and baseball bat.
+- Hidden clues and container-based fuse discovery.
+- Three-fuse generator with visible slots, activation lever, and power gating.
+- Three exits with different unlock rules.
+- Caretaker detection, line of sight, noise investigation, hiding, stun,
+  heartbeat feedback, and obstacle-aware route finding.
+- VT323 typography throughout the interface.
+- MP3 and WAV effects for gameplay events.
+- Versioned save/load support for player, room, puzzle, and generator state.
+
+
+10. ITEMS FOR FUTURE REVISION
+
+- Confirm the final story, character names, and intended audience.
+- Keep room names, room count, map connections, and exit rules current.
+- Update controls, item behavior, health rules, and caretaker behavior if they
+  change.
+- Record any additional algorithms, classes, data structures, and testing
+  completed.
+- Replace suggested answers if the game changes.
+- Add future features only after they are implemented and identify
+  unimplemented ideas as plans.

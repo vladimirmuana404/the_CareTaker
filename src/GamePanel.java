@@ -56,6 +56,10 @@ public class GamePanel extends JPanel implements ActionListener {
             new SoundEffect("assets/sounds/caretaker_confused.mp3");
     private final SoundEffect caretakerFindingSound =
             new SoundEffect("assets/sounds/caretaker_finding.mp3");
+    private final SoundEffect escapeSound =
+            new SoundEffect("assets/sounds/player_escapes.mp3");
+    private final HeartbeatSFX heartbeatSFX =
+            new HeartbeatSFX("assets/sounds/player_heartbeat.mp3");
     private final HoverSound menuHoverSound = new HoverSound();
     private final HoverSound menuClickSound = new HoverSound("assets/sounds/cursor_click_bgm.wav");
     private final NoiseSystem noiseSystem = new NoiseSystem();
@@ -71,6 +75,7 @@ public class GamePanel extends JPanel implements ActionListener {
     private String caretakerRoomKey;
     private boolean playerHidden;
     private boolean puzzleDialogOpen;
+    private final GeneratorPuzzle generatorPuzzle = new GeneratorPuzzle();
     private boolean frontExitKeypadOpen;
     private String frontExitPin = "";
     private String frontExitKeypadStatus = "Enter 4-digit PIN";
@@ -136,6 +141,7 @@ public class GamePanel extends JPanel implements ActionListener {
 
     private void startGame(String gender) {
         noiseSystem.clearEvents();
+        generatorPuzzle.restoreState(0, 0, false);
         nextRunningFootstepAtNanos = 0;
         house = new House();
         visitedRooms.clear();
@@ -199,6 +205,7 @@ public class GamePanel extends JPanel implements ActionListener {
         doorOpeningSound.stop();
         sprintingSound.stop();
         searchingDrawerSound.stop();
+        heartbeatSFX.stop();
         chaseMusicActive = false;
         gameplayMusic.stop();
         state = MENU;
@@ -215,6 +222,7 @@ public class GamePanel extends JPanel implements ActionListener {
         gameplayMusic.stop();
         chaseMusic.stop();
         chaseMusicActive = false;
+        heartbeatSFX.stop();
         clearGameplayInputs();
         keys.menuUp = false;
         keys.menuDown = false;
@@ -252,7 +260,7 @@ public class GamePanel extends JPanel implements ActionListener {
 
         try {
             Properties data = new Properties();
-            data.setProperty("version", "2");
+            data.setProperty("version", "3");
             data.setProperty("gender", player.getGender());
             data.setProperty("room", currentKey);
             data.setProperty("player.x", Integer.toString(player.getX()));
@@ -314,6 +322,10 @@ public class GamePanel extends JPanel implements ActionListener {
                             Boolean.toString(item.isBaseballBatCollected()));
                     data.setProperty(itemPrefix + "puzzleDiscovered",
                             Boolean.toString(item.isPuzzleDiscovered()));
+                    data.setProperty(itemPrefix + "fuseCollected",
+                            Boolean.toString(item.isFuseCollected()));
+                    data.setProperty(itemPrefix + "hiddenFuseRevealed",
+                            Boolean.toString(item.isHiddenFuseRevealed()));
                 }
                 ArrayList<Furniture> droppedItems = savedRoom.getDroppedItems();
                 data.setProperty(prefix + "dropped.count",
@@ -324,6 +336,8 @@ public class GamePanel extends JPanel implements ActionListener {
                     data.setProperty(itemPrefix + "type", item.getDroppedItemType());
                     data.setProperty(itemPrefix + "doorId",
                             item.getDroppedDoorId() == null ? "" : item.getDroppedDoorId());
+                    data.setProperty(itemPrefix + "fuseNumber",
+                            Integer.toString(item.getDroppedFuseNumber()));
                     data.setProperty(itemPrefix + "x", Integer.toString(item.getX()));
                     data.setProperty(itemPrefix + "y", Integer.toString(item.getY()));
                 }
@@ -338,6 +352,12 @@ public class GamePanel extends JPanel implements ActionListener {
             for (String doorId : unlockedDoors) {
                 data.setProperty("doors.unlocked." + doorIndex++, doorId);
             }
+            data.setProperty("generator.foundFuses", Integer.toString(
+                    generatorPuzzle.getFoundFusesMask()));
+            data.setProperty("generator.installedFuses", Integer.toString(
+                    generatorPuzzle.getInstalledFusesMask()));
+            data.setProperty("generator.powered", Boolean.toString(
+                    generatorPuzzle.isPowered()));
 
             SaveGame.save(data);
         } catch (IOException e) {
@@ -369,7 +389,8 @@ public class GamePanel extends JPanel implements ActionListener {
         noiseSystem.clearEvents();
         String saveVersion = requiredProperty(data, "version");
         boolean legacySave = "1".equals(saveVersion);
-        if (!legacySave && !"2".equals(saveVersion)) {
+        boolean previousLayoutSave = "2".equals(saveVersion);
+        if (!legacySave && !previousLayoutSave && !"3".equals(saveVersion)) {
             throw new IllegalArgumentException("Unsupported save version.");
         }
         String gender = requiredProperty(data, "gender");
@@ -414,24 +435,36 @@ public class GamePanel extends JPanel implements ActionListener {
                     String itemPrefix = prefix + "dropped." + i + ".";
                     String type = requiredProperty(data, itemPrefix + "type");
                     String doorId = requiredProperty(data, itemPrefix + "doorId");
+                    int fuseNumber = "fuse".equals(type)
+                            ? parseInt(data, itemPrefix + "fuseNumber", 1,
+                                    GeneratorPuzzle.FUSE_COUNT)
+                            : 0;
                     int itemX = parseInt(data, itemPrefix + "x", 0,
                             savedRoom.getMap().getCols() * TileMap.TILE_SIZE - 24);
                     int itemY = parseInt(data, itemPrefix + "y", 0,
                             savedRoom.getMap().getRows() * TileMap.TILE_SIZE - 24);
                     if ("key".equals(type) ? !knownDoorIds.contains(doorId)
+                            : "fuse".equals(type) ? fuseNumber == 0
                             : !doorId.isEmpty()) {
                         throw new IllegalArgumentException("Saved dropped item is invalid.");
                     }
                     savedRoom.addDroppedItem(itemX, itemY, type,
-                            "key".equals(type) ? doorId : null);
+                            "key".equals(type) ? doorId : null, fuseNumber);
                 }
             }
             ArrayList<Furniture> furniture = savedRoom.getFurniture();
             int staticFurnitureCount = furniture.size() - savedRoom.getDroppedItems().size();
             int savedCount = parseInt(data, prefix + "furniture.count", 0, staticFurnitureCount);
-            int legacyFurnitureCount = staticFurnitureCount - countPuzzleNotes(furniture);
+            int hiddenFuseCount = countHiddenFuseContainers(furniture);
+            int legacyFurnitureCount = staticFurnitureCount
+                    - countPuzzleNotes(furniture) - hiddenFuseCount;
+            int previousLayoutFurnitureCount = staticFurnitureCount
+                    + hiddenFuseCount;
             if (savedCount != staticFurnitureCount
-                    && !(legacySave && savedCount == legacyFurnitureCount)) {
+                    && !((legacySave || previousLayoutSave)
+                            && savedCount == (previousLayoutSave
+                                    ? previousLayoutFurnitureCount
+                                    : legacyFurnitureCount))) {
                 throw new IllegalArgumentException("Saved room contents do not match this game version.");
             }
             for (int i = 0; i < staticFurnitureCount; i++) {
@@ -456,7 +489,11 @@ public class GamePanel extends JPanel implements ActionListener {
                         savedKeyRevealed,
                         parseBoolean(data, itemPrefix + "flashlightCollected"),
                         parseBoolean(data, itemPrefix + "baseballBatCollected"),
-                        puzzleDiscovered);
+                        puzzleDiscovered,
+                        data.containsKey(itemPrefix + "fuseCollected")
+                                && parseBoolean(data, itemPrefix + "fuseCollected"),
+                        data.containsKey(itemPrefix + "hiddenFuseRevealed")
+                                && parseBoolean(data, itemPrefix + "hiddenFuseRevealed"));
             }
         }
 
@@ -502,6 +539,29 @@ public class GamePanel extends JPanel implements ActionListener {
         int restoredCaretakerY = data.containsKey("caretaker.y")
                 ? parseInt(data, "caretaker.y", 0, BASE_VIEW_HEIGHT)
                 : 0;
+        int foundFuses = data.containsKey("generator.foundFuses")
+                ? parseInt(data, "generator.foundFuses", 0,
+                        GeneratorPuzzle.ALL_FUSES_MASK)
+                : 0;
+        int installedFuses = data.containsKey("generator.installedFuses")
+                ? parseInt(data, "generator.installedFuses", 0,
+                        GeneratorPuzzle.ALL_FUSES_MASK)
+                : 0;
+        boolean generatorPowered = data.containsKey("generator.powered")
+                && parseBoolean(data, "generator.powered");
+        generatorPuzzle.restoreState(foundFuses, installedFuses, generatorPowered);
+        for (String restoreRoomKey : roomKeys) {
+            for (Furniture item : house.getRoom(restoreRoomKey).getFurniture()) {
+                if (item.getFuseNumber() != 0) {
+                    int fuseMask = 1 << (item.getFuseNumber() - 1);
+                    boolean found = (foundFuses & fuseMask) != 0;
+                    item.restoreFuseState(found, found);
+                }
+            }
+        }
+        if (generatorPowered) {
+            house.unlockDoor(House.KITCHEN_GARAGE_EXIT_DOOR_ID);
+        }
 
         if (x + player.getWidth() > roomToLoad.getMap().getCols() * TileMap.TILE_SIZE
                 || y + player.getHeight() > roomToLoad.getMap().getRows() * TileMap.TILE_SIZE) {
@@ -670,6 +730,8 @@ public class GamePanel extends JPanel implements ActionListener {
         caretakerNoticedSound.close();
         caretakerConfusedSound.close();
         caretakerFindingSound.close();
+        escapeSound.close();
+        heartbeatSFX.close();
         menuHoverSound.close();
         menuClickSound.close();
         noiseSystem.close();
@@ -917,6 +979,9 @@ public class GamePanel extends JPanel implements ActionListener {
             if (droppedItem != null) {
                 room.addDroppedItem(droppedItem);
                 gameObjects.add(droppedItem);
+                if ("key".equals(droppedItem.getDroppedItemType())) {
+                    emitNoise(NoiseSystem.Type.KEY_DROP);
+                }
             }
         }
 
@@ -940,6 +1005,9 @@ public class GamePanel extends JPanel implements ActionListener {
         if (keys.interactPressed && interactWithPuzzleNote()) {
             keys.interactPressed = false;
         }
+        if (keys.interactPressed && interactWithGenerator()) {
+            keys.interactPressed = false;
+        }
         if (keys.interactPressed && useSelectedItemAtLockedDoor()) {
             keys.interactPressed = false;
         }
@@ -956,6 +1024,10 @@ public class GamePanel extends JPanel implements ActionListener {
             int previousX = player.getX();
             int previousY = player.getY();
             player.update();
+            int foundFuseNumber = player.consumeFoundFuseNumber();
+            if (foundFuseNumber != 0) {
+                generatorPuzzle.collectFuse(foundFuseNumber);
+            }
             if (player.consumeSearchedFurniture()) {
                 searchingDrawerSound.playOnce();
             }
@@ -974,6 +1046,9 @@ public class GamePanel extends JPanel implements ActionListener {
             setSprintingSoundActive(false);
         }
         updateCaretaker();
+        heartbeatSFX.update(caretaker, player,
+                caretaker != null && caretakerRoomKey != null
+                        && caretakerRoomKey.equals(currentKey));
         if (!playerHidden && caretaker != null && caretakerRoomKey != null
                 && caretakerRoomKey.equals(currentKey)
                 && caretaker.getBounds().intersects(player.getBounds())
@@ -981,6 +1056,7 @@ public class GamePanel extends JPanel implements ActionListener {
             player.loseHeart();
             playerCaught = true;
             setSprintingSoundActive(false);
+            heartbeatSFX.stop();
             respawnAtNanos = System.nanoTime() + 2_000_000_000L;
             playerHidden = false;
             hidingSpot = null;
@@ -1140,6 +1216,10 @@ public class GamePanel extends JPanel implements ActionListener {
             return;
         }
 
+        if (caretaker.isStunned()) {
+            caretakerNoticedSound.stop();
+        }
+
         long now = System.nanoTime();
         if (caretakerRoomKey.equals(currentKey)) {
             caretaker.updatePlayerDetection(player, playerHidden, hidingSpot);
@@ -1209,7 +1289,6 @@ public class GamePanel extends JPanel implements ActionListener {
                 caretaker.roam(caretakerRoom.getMap(), caretakerRoom.getFurniture(),
                         caretakerRoom.getDoors());
             }
-            caretaker.update();
             return;
         }
 
@@ -1252,7 +1331,7 @@ public class GamePanel extends JPanel implements ActionListener {
     }
 
     private void playCaretakerSounds() {
-        if (caretaker.consumePlayerDetectedEvent()) {
+        if (caretaker.consumePlayerDetectedEvent() && !caretaker.isStunned()) {
             caretakerNoticedSound.playOnce();
         }
         if (caretaker.consumePlayerHidEvent()) {
@@ -1345,6 +1424,16 @@ public class GamePanel extends JPanel implements ActionListener {
         return count;
     }
 
+    private int countHiddenFuseContainers(ArrayList<Furniture> furniture) {
+        int count = 0;
+        for (Furniture item : furniture) {
+            if (item.getFuseNumber() != 0) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     private Furniture findNearestPuzzleNote() {
         Rectangle reach = new Rectangle(player.getX() - 18, player.getY() - 18,
                 player.getWidth() + 36, player.getHeight() + 36);
@@ -1377,6 +1466,70 @@ public class GamePanel extends JPanel implements ActionListener {
         activePuzzleNote = note;
         puzzleDialogOpen = true;
         return true;
+    }
+
+    private boolean interactWithGenerator() {
+        Furniture generator = findNearestGenerator();
+        if (generator == null) {
+            return false;
+        }
+        if (generatorPuzzle.isPowered()) {
+            player.showMessage("The generator is running. The Garage Exit has power.");
+            return true;
+        }
+
+        Player.InventoryItem selected = player.getSelectedInventoryItem();
+        if (selected != null && selected.isFuse()) {
+            int fuseNumber = selected.getFuseNumber();
+            if (!generatorPuzzle.installFuse(fuseNumber)) {
+                player.showMessage("Fuse " + fuseNumber + " cannot be installed.");
+                return true;
+            }
+            player.consumeFuse(fuseNumber);
+            if (generatorPuzzle.getInstalledFusesMask()
+                    == GeneratorPuzzle.ALL_FUSES_MASK) {
+                player.showMessage("All three fuses are installed. Press E to start the generator.");
+            } else {
+                player.showMessage("Fuse " + fuseNumber + " installed.");
+            }
+            return true;
+        }
+
+        if (generatorPuzzle.getInstalledFusesMask()
+                == GeneratorPuzzle.ALL_FUSES_MASK) {
+            if (generatorPuzzle.activate()) {
+                house.unlockDoor(House.KITCHEN_GARAGE_EXIT_DOOR_ID);
+                player.showMessage(
+                        "By grace and trial, the freedom of two divergent roads "
+                                + "is now yours to claim.",
+                        420);
+            }
+        } else {
+            player.showMessage("Select a fuse and press E to install it.");
+        }
+        return true;
+    }
+
+    private Furniture findNearestGenerator() {
+        Rectangle reach = new Rectangle(player.getX() - 18, player.getY() - 18,
+                player.getWidth() + 36, player.getHeight() + 36);
+        Furniture nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (Furniture item : room.getFurniture()) {
+            if (!item.isGenerator() || !reach.intersects(item.getBounds())) {
+                continue;
+            }
+            double dx = item.getX() + item.getWidth() / 2.0
+                    - (player.getX() + player.getWidth() / 2.0);
+            double dy = item.getY() + item.getHeight() / 2.0
+                    - (player.getY() + player.getHeight() / 2.0);
+            double distance = dx * dx + dy * dy;
+            if (distance < nearestDistance) {
+                nearest = item;
+                nearestDistance = distance;
+            }
+        }
+        return nearest;
     }
 
     private int getDiscoveredPuzzlePaperCount() {
@@ -1458,7 +1611,7 @@ public class GamePanel extends JPanel implements ActionListener {
                     panelWidth, panelHeight, null);
         }
 
-        g.setFont(new Font("Monospaced", Font.BOLD, 34));
+        g.setFont(GameFont.get(Font.BOLD, 36));
         g.setColor(new Color(57, 255, 74));
         FontMetrics digitsFont = g.getFontMetrics();
         String display = frontExitPin.isEmpty()
@@ -1472,7 +1625,7 @@ public class GamePanel extends JPanel implements ActionListener {
         }
 
         if ("Wrong PIN".equals(frontExitKeypadStatus)) {
-            g.setFont(new Font("Monospaced", Font.BOLD, 16));
+            g.setFont(GameFont.get(Font.BOLD, 18));
             g.setColor(new Color(255, 190, 90));
             FontMetrics statusFont = g.getFontMetrics();
             g.drawString("Wrong PIN",
@@ -1542,9 +1695,18 @@ public class GamePanel extends JPanel implements ActionListener {
                 return true;
             }
             if (House.FRONT_EXIT_DOOR_ID.equals(d.getDoorId())) {
+                if (!generatorPuzzle.isPowered()) {
+                    player.showMessage("The Front Exit keypad has no power. Restore the generator.");
+                    return true;
+                }
                 frontExitPin = "";
                 frontExitKeypadStatus = "Enter 4-digit PIN";
                 frontExitKeypadOpen = true;
+                return true;
+            }
+            if (House.KITCHEN_GARAGE_EXIT_DOOR_ID.equals(d.getDoorId())
+                    && !generatorPuzzle.isPowered()) {
+                player.showMessage("The Garage Exit has no power. Restore the generator.");
                 return true;
             }
 
@@ -1591,6 +1753,7 @@ public class GamePanel extends JPanel implements ActionListener {
         player.playBatSwing();
         if (nearCaretaker) {
             caretaker.stun();
+            caretakerNoticedSound.stop();
             player.showMessage("The caretaker is stunned for "
                     + Caretaker.STUN_DURATION_SECONDS + " seconds.");
         } else {
@@ -1640,15 +1803,25 @@ public class GamePanel extends JPanel implements ActionListener {
             if (player.getBounds().intersects(d.getBounds())) {
                 if (d.isLocked()) {
                     if (player.getMessage().equals("")) {
-                        player.showMessage(House.PUZZLE_EXIT_DOOR_ID.equals(d.getDoorId())
-                                ? "Press E to enter the Back Exit code."
-                                : House.FRONT_EXIT_DOOR_ID.equals(d.getDoorId())
-                                ? "Press E to use the Front Exit keypad."
-                                : "Select its key, then press E to unlock this door.");
+                        if (House.FRONT_EXIT_DOOR_ID.equals(d.getDoorId())
+                                && !generatorPuzzle.isPowered()) {
+                            player.showMessage("The Front Exit keypad has no power.");
+                        } else if (House.KITCHEN_GARAGE_EXIT_DOOR_ID.equals(d.getDoorId())
+                                && !generatorPuzzle.isPowered()) {
+                            player.showMessage("The Garage Exit has no power.");
+                        } else {
+                            player.showMessage(House.PUZZLE_EXIT_DOOR_ID.equals(d.getDoorId())
+                                    ? "Press E to enter the Back Exit code."
+                                    : House.FRONT_EXIT_DOOR_ID.equals(d.getDoorId())
+                                    ? "Press E to use the Front Exit keypad."
+                                    : "Select its key, then press E to unlock this door.");
+                        }
                     }
                 } else if (d.isExit()) {
                     setSprintingSoundActive(false);
                     doorOpeningSound.playOnce();
+                    escapeSound.playOnce();
+                    heartbeatSFX.stop();
                     gameFinished = true;
                     escapedName = d.getExitName();
                     saveGame();
@@ -1766,8 +1939,48 @@ public class GamePanel extends JPanel implements ActionListener {
                 }
             }
         }
+        drawGeneratorStatus(world);
         drawInteractPrompt(world);
         world.dispose();
+    }
+
+    private void drawGeneratorStatus(Graphics2D g) {
+        if (!"electrical".equals(currentKey)) {
+            return;
+        }
+        for (Furniture item : room.getFurniture()) {
+            if (!item.isGenerator()) {
+                continue;
+            }
+            int panelX = item.getX();
+            int panelY = item.getY();
+            int slotY = panelY + 11;
+            int slotSize = 14;
+            int installedMask = generatorPuzzle.getInstalledFusesMask();
+            for (int fuseNumber = 1; fuseNumber <= GeneratorPuzzle.FUSE_COUNT;
+                    fuseNumber++) {
+                int slotX = panelX + 10 + (fuseNumber - 1) * 21;
+                g.setColor(new Color(18, 20, 24));
+                g.fillRect(slotX, slotY, slotSize, slotSize);
+                g.setColor(new Color(176, 151, 94));
+                g.drawRect(slotX, slotY, slotSize - 1, slotSize - 1);
+                if ((installedMask & (1 << (fuseNumber - 1))) != 0) {
+                    Image fuseImage = AssetLoader.load("images/items/fuse.png");
+                    g.drawImage(fuseImage, slotX + 2, slotY + 2,
+                            slotSize - 4, slotSize - 4, null);
+                }
+            }
+
+            int leverX = panelX + item.getWidth() - 18;
+            int leverY = panelY + 12;
+            g.setColor(new Color(28, 28, 32));
+            g.fillRoundRect(leverX - 4, leverY - 3, 12, 26, 3, 3);
+            g.setColor(generatorPuzzle.isPowered()
+                    ? new Color(91, 208, 122) : new Color(198, 72, 66));
+            g.fillOval(leverX - 2, generatorPuzzle.isPowered()
+                    ? leverY + 13 : leverY, 8, 8);
+            return;
+        }
     }
 
     private void drawDizzyWorld(Graphics2D graphics, int offsetX, int offsetY,
@@ -1836,7 +2049,7 @@ public class GamePanel extends JPanel implements ActionListener {
                     faceSize, faceSize, null);
         }
 
-        ui.setFont(new Font("Monospaced", Font.BOLD, 13));
+        ui.setFont(GameFont.get(Font.BOLD, 15));
         ui.setColor(new Color(226, 190, 118));
         ui.drawString("YOU", dialogueX + 22, dialogueY + 23);
         ui.setColor(new Color(117, 129, 151));
@@ -1850,7 +2063,7 @@ public class GamePanel extends JPanel implements ActionListener {
         drawWrappedDialogueText(ui, line.substring(0, visibleCharacters),
                 dialogueX + 22, dialogueY + 55, dialogueWidth - 44);
 
-        ui.setFont(new Font("Monospaced", Font.PLAIN, 10));
+        ui.setFont(GameFont.get(Font.PLAIN, 12));
         ui.setColor(new Color(192, 177, 143));
         String prompt = "E / SPACE / CLICK  -  CONTINUE";
         FontMetrics promptMetrics = ui.getFontMetrics();
@@ -1861,7 +2074,7 @@ public class GamePanel extends JPanel implements ActionListener {
 
     private void drawWrappedDialogueText(Graphics2D graphics, String text,
             int x, int y, int maxWidth) {
-        graphics.setFont(new Font("Monospaced", Font.PLAIN, 16));
+        graphics.setFont(GameFont.get(Font.PLAIN, 18));
         graphics.setColor(new Color(244, 241, 231));
         FontMetrics metrics = graphics.getFontMetrics();
         StringBuilder row = new StringBuilder();
@@ -1907,9 +2120,10 @@ public class GamePanel extends JPanel implements ActionListener {
             g.drawLine(panelX + 18, lineY, panelX + panelWidth - 18, lineY);
         }
 
-        g.setFont(new Font("Monospaced", Font.BOLD, 13));
+        g.setFont(GameFont.get(Font.BOLD, 15));
         g.setColor(new Color(111, 53, 47));
         g.drawString(note.isShapeGuide() ? "MASTER BEDROOM - FIELD GUIDE"
+                : note.isTextClue() ? "FIELD NOTE"
                 : "FIELD NOTE - " + String.format("%02d", getDiscoveredPuzzlePaperCount()),
                 panelX + 22, panelY + 30);
         g.setColor(new Color(102, 75, 58));
@@ -1917,13 +2131,43 @@ public class GamePanel extends JPanel implements ActionListener {
 
         if (note.isShapeGuide()) {
             drawShapeGuidePaper(g, note, panelX, panelY, panelWidth);
+        } else if (note.isTextClue()) {
+            drawTextCluePaper(g, note, panelX, panelY, panelWidth, panelHeight);
         } else {
             drawShapeCluePaper(g, note, panelX, panelY, panelWidth, panelHeight);
         }
 
         g.setColor(new Color(84, 55, 47));
-        g.setFont(new Font("Monospaced", Font.BOLD, 12));
+        g.setFont(GameFont.get(Font.BOLD, 14));
         drawCentered(g, "E / ESC  -  CLOSE", panelY + panelHeight - 17);
+    }
+
+    private void drawTextCluePaper(Graphics2D g, Furniture note,
+            int panelX, int panelY, int panelWidth, int panelHeight) {
+        g.setColor(new Color(92, 72, 54));
+        g.setFont(GameFont.get(Font.BOLD, 17));
+        String[] words = note.getPuzzleNoteText().split(" ");
+        StringBuilder line = new StringBuilder();
+        int lineY = panelY + 92;
+        int maxWidth = panelWidth - 44;
+        FontMetrics metrics = g.getFontMetrics();
+        for (String word : words) {
+            String candidate = line.length() == 0 ? word : line + " " + word;
+            if (line.length() > 0 && metrics.stringWidth(candidate) > maxWidth) {
+                g.drawString(line.toString(), panelX + 22, lineY);
+                line.setLength(0);
+                line.append(word);
+                lineY += 24;
+            } else {
+                if (line.length() > 0) {
+                    line.append(' ');
+                }
+                line.append(word);
+            }
+        }
+        if (line.length() > 0 && lineY < panelY + panelHeight - 46) {
+            g.drawString(line.toString(), panelX + 22, lineY);
+        }
     }
 
     private void drawShapeCluePaper(Graphics2D g, Furniture note,
@@ -1939,20 +2183,20 @@ public class GamePanel extends JPanel implements ActionListener {
         }
 
         g.setColor(new Color(118, 47, 42));
-        g.setFont(new Font("Monospaced", Font.BOLD, 36));
+        g.setFont(GameFont.get(Font.BOLD, 38));
         String equation = "= " + note.getPuzzleNumber();
         FontMetrics metrics = g.getFontMetrics();
         g.drawString(equation, contentCenterX - metrics.stringWidth(equation) / 2,
                 iconY + iconSize + 48);
         g.setColor(new Color(110, 82, 61));
-        g.setFont(new Font("Monospaced", Font.PLAIN, 13));
+        g.setFont(GameFont.get(Font.PLAIN, 15));
         drawCentered(g, "A number is scratched beside the shape.", panelY + panelHeight - 48);
     }
 
     private void drawShapeGuidePaper(Graphics2D g, Furniture note,
             int panelX, int panelY, int panelWidth) {
         g.setColor(new Color(118, 47, 42));
-        g.setFont(new Font("Monospaced", Font.BOLD, 19));
+        g.setFont(GameFont.get(Font.BOLD, 21));
         drawCentered(g, "BACK EXIT SHAPE ORDER", panelY + 73);
 
         String[] shapes = { "TRIANGLE", "CIRCLE", "SQUARE", "STAR" };
@@ -1967,18 +2211,18 @@ public class GamePanel extends JPanel implements ActionListener {
                 g.drawImage(image, iconX, panelY + 104, iconSize, iconSize, null);
             }
             g.setColor(new Color(102, 75, 58));
-            g.setFont(new Font("Monospaced", Font.PLAIN, 9));
+            g.setFont(GameFont.get(Font.PLAIN, 11));
             FontMetrics metrics = g.getFontMetrics();
             g.drawString(shapes[i], firstX + i * cellWidth
                     + (cellWidth - metrics.stringWidth(shapes[i])) / 2, panelY + 165);
             if (i < shapes.length - 1) {
                 g.setColor(new Color(118, 47, 42));
-                g.setFont(new Font("Monospaced", Font.BOLD, 18));
+                g.setFont(GameFont.get(Font.BOLD, 20));
                 drawCenteredAt(g, ">", firstX + (i + 1) * cellWidth - 6, panelY + 132);
             }
         }
         g.setColor(new Color(110, 82, 61));
-        g.setFont(new Font("Monospaced", Font.PLAIN, 12));
+        g.setFont(GameFont.get(Font.PLAIN, 14));
         drawCentered(g, "Find the papers to learn each number.", panelY + 202);
     }
 
@@ -2035,7 +2279,7 @@ public class GamePanel extends JPanel implements ActionListener {
         int rowHeight = 38;
         int firstRowY = Math.max(96,
                 (viewportHeight - discoveredClues.size() * rowHeight) / 2);
-        g.setFont(new Font("Monospaced", Font.BOLD, 18));
+        g.setFont(GameFont.get(Font.BOLD, 20));
         g.setColor(Color.WHITE);
         for (int i = 0; i < discoveredClues.size(); i++) {
             Furniture clue = discoveredClues.get(i);
@@ -2070,7 +2314,7 @@ public class GamePanel extends JPanel implements ActionListener {
         g.fillRect(x, y, size, size);
         g.setColor(new Color(250, 226, 132)); // gold border
         g.drawRect(x, y, size, size);
-        g.setFont(new Font("Monospaced", Font.BOLD, 16));
+        g.setFont(GameFont.get(Font.BOLD, 18));
         FontMetrics fm = g.getFontMetrics();
         g.setColor(Color.WHITE);
         g.drawString("E", x + (size - fm.stringWidth("E")) / 2, y + 16);
@@ -2220,7 +2464,7 @@ public class GamePanel extends JPanel implements ActionListener {
         }
 
         ArrayList<Player.InventoryItem> inventory = player.getInventoryItems();
-        g.setFont(new Font("Monospaced", Font.PLAIN, 10));
+        g.setFont(GameFont.get(Font.PLAIN, 12));
         for (int i = 0; i < Player.INVENTORY_CAPACITY; i++) {
             int slotX = 72 + i * 42;
             int slotY = 18;
@@ -2236,6 +2480,9 @@ public class GamePanel extends JPanel implements ActionListener {
                 g.drawImage(player.getBaseballBatImage(), slotX + 5, slotY + 5, 20, 20, null);
             } else if (item != null && item.isDoorKey() && player.getKeyImage() != null) {
                 g.drawImage(player.getKeyImage(), slotX + 7, slotY + 4, 16, 21, null);
+            } else if (item != null && item.isFuse()) {
+                java.awt.Image fuseImage = AssetLoader.load("images/items/fuse.png");
+                g.drawImage(fuseImage, slotX + 7, slotY + 7, 16, 16, null);
             }
             g.setColor(new Color(255, 255, 255, 190));
             g.drawString(Integer.toString(i + 1), slotX + 11, 60);
@@ -2264,7 +2511,7 @@ public class GamePanel extends JPanel implements ActionListener {
         g.drawRect(64, staminaY, 146, 10);
 
         g.setColor(new Color(255, 255, 255, 170));
-        g.setFont(new Font("Monospaced", Font.PLAIN, 12));
+        g.setFont(GameFont.get(Font.PLAIN, 14));
         String controls = "WASD move   SHIFT run   1-4 select   E use   G drop   F light";
         int controlsWidth = g.getFontMetrics().stringWidth(controls);
         g.drawString(controls, viewportWidth - controlsWidth - 10, viewportHeight - 12);
@@ -2306,7 +2553,7 @@ public class GamePanel extends JPanel implements ActionListener {
             return;
         }
         g.setColor(Color.WHITE);
-        g.setFont(new Font("Monospaced", Font.BOLD, 16));
+        g.setFont(GameFont.get(Font.BOLD, 18));
         drawCentered(g, message, viewportHeight - 30);
     }
 
@@ -2319,7 +2566,7 @@ public class GamePanel extends JPanel implements ActionListener {
         g.setColor(new Color(90, 90, 160));
         g.drawRect(viewportWidth / 2 - 210, 150, 420, 50);
         g.setColor(Color.WHITE);
-        g.setFont(new Font("Monospaced", Font.BOLD, 22));
+        g.setFont(GameFont.get(Font.BOLD, 24));
         drawCentered(g, room.getName(), 183);
     }
 
@@ -2327,14 +2574,14 @@ public class GamePanel extends JPanel implements ActionListener {
         g.setColor(new Color(0, 0, 0, 215));
         g.fillRect(0, 0, viewportWidth, viewportHeight);
         g.setColor(Color.WHITE);
-        g.setFont(new Font("Monospaced", Font.BOLD, 30));
+        g.setFont(GameFont.get(Font.BOLD, 32));
         if (gameLost) {
             drawCentered(g, "GAME OVER", viewportHeight / 2 - 10);
-            g.setFont(new Font("Monospaced", Font.PLAIN, 16));
+            g.setFont(GameFont.get(Font.PLAIN, 18));
             drawCentered(g, "The caretaker caught you.", viewportHeight / 2 + 24);
         } else {
             drawCentered(g, "You escaped through the " + escapedName + "!", viewportHeight / 2 - 10);
-            g.setFont(new Font("Monospaced", Font.PLAIN, 16));
+            g.setFont(GameFont.get(Font.PLAIN, 18));
             drawCentered(g, "You found your way out.", viewportHeight / 2 + 24);
         }
         drawCentered(g, "Press E to play again.", viewportHeight / 2 + 54);
@@ -2344,9 +2591,9 @@ public class GamePanel extends JPanel implements ActionListener {
         g.setColor(new Color(0, 0, 0, 215));
         g.fillRect(0, 0, viewportWidth, viewportHeight);
         g.setColor(Color.WHITE);
-        g.setFont(new Font("Monospaced", Font.BOLD, 24));
+        g.setFont(GameFont.get(Font.BOLD, 26));
         drawCentered(g, "The caretaker caught you.", viewportHeight / 2 - 8);
-        g.setFont(new Font("Monospaced", Font.PLAIN, 16));
+        g.setFont(GameFont.get(Font.PLAIN, 18));
         drawCentered(g, "Respawning...", viewportHeight / 2 + 24);
     }
 

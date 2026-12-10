@@ -37,10 +37,15 @@ CONTROLS
   F = toggle the flashlight when you have picked it up
   Sound effects play when sprinting, opening an unlocked door, searching furniture,
   and when the caretaker notices, loses, or investigates the player.
-  The four inventory slots are shared by keys and the flashlight. Hidden keys
+  The four inventory slots are shared by keys, fuses, the flashlight, and the
+  baseball bat. Hidden keys
   appear beside furniture; touch one and press E to pick it up. Use the matching
   selected key near a locked door and press E. Full inventory leaves pickups
-  where they are. The baseball bat is in the starting bedroom; select it and
+  where they are.   Find the three fuses and their clue papers in the Electrical Room, Kitchen,
+  and Caretaker's Bedroom. Select each fuse and press E at the generator in the
+  Electrical Room to install it; when all three are installed, press E again to
+  start the generator and unlock the Garage Exit.
+  The baseball bat is in the starting bedroom; select it and
   press E anytime to swing, stunning the caretaker for 15 seconds if she is
   nearby. The caretaker detects the player within four tiles when it has line
   of sight, investigates nearby players blocked by obstacles, and can also
