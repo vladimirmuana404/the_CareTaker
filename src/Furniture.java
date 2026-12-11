@@ -23,6 +23,7 @@ public class Furniture extends GameObject implements Interactable {
     private String keyHint;
     private boolean keyRevealed;
     private boolean keyOnLeft;
+    private boolean keyBelow;
     private Image keyImage;
     private boolean flashlightPickup;
     private boolean flashlightCollected;
@@ -87,6 +88,15 @@ public class Furniture extends GameObject implements Interactable {
                      boolean solid, boolean hideable, String description,
                      String keyDoorId, String keyHint, boolean flashlightPickup,
                      boolean baseballBatPickup, boolean keyOnLeft) {
+        this(spriteFile, col, row, widthInTiles, heightInTiles, solid, hideable,
+                description, keyDoorId, keyHint, flashlightPickup,
+                baseballBatPickup, keyOnLeft, false);
+    }
+
+    public Furniture(String spriteFile, int col, int row, int widthInTiles, int heightInTiles,
+                     boolean solid, boolean hideable, String description,
+                     String keyDoorId, String keyHint, boolean flashlightPickup,
+                     boolean baseballBatPickup, boolean keyOnLeft, boolean keyBelow) {
         super(col * TileMap.TILE_SIZE, row * TileMap.TILE_SIZE,
               widthInTiles * TileMap.TILE_SIZE, heightInTiles * TileMap.TILE_SIZE);
         this.name = spriteFile.replace(".png", "");
@@ -96,6 +106,7 @@ public class Furniture extends GameObject implements Interactable {
         this.keyDoorId = keyDoorId;
         this.keyHint = keyHint;
         this.keyOnLeft = keyOnLeft;
+        this.keyBelow = keyBelow;
         if (keyDoorId != null) {
             keyImage = AssetLoader.load("images/items/bedroom_key.png");
         }
@@ -391,6 +402,11 @@ public class Furniture extends GameObject implements Interactable {
 
     public Rectangle getKeyBounds() {
         int size = 24;
+        if (keyBelow) {
+            return new Rectangle(
+                    getX() + (getWidth() - size) / 2,
+                    getY() + getHeight() + 4, size, size);
+        }
         int keyX = keyOnLeft ? getX() - size - 4 : getX() + getWidth() + 4;
         return new Rectangle(keyX,
                 getY() + (getHeight() - size) / 2, size, size);

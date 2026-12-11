@@ -197,7 +197,8 @@ public class House {
             r.addSolid("shelf_metal.png", 9, 1, 2, 1, "Jars and cables.");
             r.addHideable("box.png", 2, 5, 1, 1, "A big box.");
             r.addHideable("box.png", 3, 5, 1, 1, "Another big box.");
-            r.addSolid("box.png", 9, 6, 1, 1, "A sealed box.");
+            r.addHiddenFuse("box.png", 9, 6, 1, 1,
+                    "A sealed box. Something is hidden inside.", 1);
             r.addSolid("desk.png", 5, 6, 2, 1, "A workbench with scattered parts.");
 
         } else if (key.equals("electrical")) {
@@ -208,12 +209,10 @@ public class House {
             r.addSolid("shelf_metal.png", 1, 1, 2, 1, "Shelves of spare parts.");
             r.addGenerator(4, 1);
             r.addKeyHiddenIn("box.png", 8, 1, 1, 1, "A box of old wires.",
-                    "storage_electrical", "the box of old wires", false);
+                    "storage_electrical", "the box of old wires", false, false, true);
             r.addSolid("box.png", 4, 6, 1, 1, "A heavy box.");
-            r.addHiddenFuse("box.png", 6, 1, 1, 1,
-                    "A heavy box. Something is hidden inside.", 1);
             r.addCluePaper(6, 3,
-                    "Beside the silent machine, a plain box holds a spark.");
+                    "Beyond the silent machine's room, a lone box keeps a spark.");
 
         } else if (key.equals("dining")) {
             r = newRoom(key, "Dining Room", 12, 9, "floor_wood.png", WOOD);

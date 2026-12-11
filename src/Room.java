@@ -64,9 +64,16 @@ public class Room {
     public void addKeyHiddenIn(String file, int col, int row, int w, int h, String text,
                                String doorId, String locationHint, boolean hideable,
                                boolean keyOnLeft) {
+        addKeyHiddenIn(file, col, row, w, h, text, doorId, locationHint,
+                hideable, keyOnLeft, false);
+    }
+
+    public void addKeyHiddenIn(String file, int col, int row, int w, int h, String text,
+                               String doorId, String locationHint, boolean hideable,
+                               boolean keyOnLeft, boolean keyBelow) {
         String keyHint = "Something small is tucked near " + locationHint + ".";
         furniture.add(new Furniture(file, col, row, w, h, true, hideable,
-                text, doorId, keyHint, false, false, keyOnLeft));
+                text, doorId, keyHint, false, false, keyOnLeft, keyBelow));
     }
 
     public void addFlashlight(int col, int row) {
